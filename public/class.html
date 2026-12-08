@@ -656,7 +656,7 @@ const setActiveId = id => { store.do_active = id; try { store[KACT] = id; } catc
 const setCurIdx = i => { store.do_cur = i; try { store[KCUR] = i; } catch {} };
 // (a class with nothing saved yet starts with no question marked as sent)
 let cur = store[KCUR] != null ? +store[KCUR] : -1; const qs = () => activeSet().questions;
-const qPayload = q => ({ question: q.question, bg: q.bg, img: q.bg === 'photo' ? q.img : null, kind: q.kind, sort: q.sort, model: q.model });
+const qPayload = q => ({ question: q.question, bg: q.bg, img: q.bg === 'photo' ? q.img : null, kind: q.kind, sort: q.sort, model: q.model, tr: q.tr });
 const sendQ = q => { ws.send({ t: 'q', ...qPayload(q) }); rememberQ(q); };
 // The last question sent is kept in this browser, so a server restart (which empties the class) can be put right.
 function rememberQ(q) {

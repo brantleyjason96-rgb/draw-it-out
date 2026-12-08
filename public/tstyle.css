@@ -140,6 +140,7 @@ dialog.aib textarea:focus-visible,dialog.aib select:focus-visible{outline:3px so
 .aibopt{display:flex;gap:10px;align-items:flex-start;padding:8px 12px;border:2px solid var(--c-line,#E1E6EB);border-radius:var(--r-md,10px);cursor:pointer}
 .aibopt:has(input:checked){border-color:var(--c-primary,#0B6BCB);background:var(--c-primary-soft,#F1F7FE)}
 .aibopt input{margin-top:5px;width:18px;height:18px;flex:none}
+.aibtr{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:6px 12px}
 .aibchk{display:flex;gap:8px;align-items:center;cursor:pointer;font-weight:600}
 .aibchk input{width:18px;height:18px}
 .aibout{font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace!important;min-height:200px;resize:vertical;background:var(--c-surface-2,#F8FAFB)!important}

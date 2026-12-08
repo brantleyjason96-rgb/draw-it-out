@@ -6,6 +6,66 @@ const SK = {
   LANES: 6, CARDS: 24,
   str: (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n),
 
+  // ---- translations: the teacher's own words in other languages (see README, "Translations for multilingual learners") ----
+  // A question can carry tr = { es: { q:'<html>', lanes:{ A:'…' }, cards:{ 1:'…' }, pieces:{ 1:'…' } }, ar: {…} }. They are shown to the students
+  // who pick that language, never graded, and never touch the answer key (everything is matched by lane, card and piece id).
+  // LANGS: code, name in English, name in its own script, dir ('rtl' for right to left), and the voice code the browser reads aloud with.
+  // `ui` is true for the languages the student page's own buttons and messages are also written in (public/i18n.js).
+  LANGS: [
+    { code: 'es', en: 'Spanish', own: 'Español', speech: 'es-US', ui: true },
+    { code: 'ar', en: 'Arabic', own: 'العربية', speech: 'ar', dir: 'rtl', ui: true },
+    { code: 'ht', en: 'Haitian Creole', own: 'Kreyòl ayisyen', speech: 'ht', ui: true },
+    { code: 'fr', en: 'French', own: 'Français', speech: 'fr-FR', ui: true },
+    { code: 'so', en: 'Somali', own: 'Soomaali', speech: 'so', ui: true },
+    { code: 'vi', en: 'Vietnamese', own: 'Tiếng Việt', speech: 'vi-VN', ui: true },
+    { code: 'zh', en: 'Chinese (Simplified)', own: '简体中文', speech: 'zh-CN', ui: true },
+    { code: 'pt', en: 'Portuguese', own: 'Português', speech: 'pt-BR', ui: true },
+    { code: 'bn', en: 'Bengali', own: 'বাংলা', speech: 'bn-BD' },
+    { code: 'hi', en: 'Hindi', own: 'हिन्दी', speech: 'hi-IN' },
+    { code: 'ur', en: 'Urdu', own: 'اردو', speech: 'ur-PK', dir: 'rtl' },
+    { code: 'fa', en: 'Persian (Farsi)', own: 'فارسی', speech: 'fa-IR', dir: 'rtl' },
+    { code: 'ps', en: 'Pashto', own: 'پښتو', speech: 'ps', dir: 'rtl' },
+    { code: 'ne', en: 'Nepali', own: 'नेपाली', speech: 'ne-NP' },
+    { code: 'my', en: 'Burmese', own: 'မြန်မာ', speech: 'my-MM' },
+    { code: 'sw', en: 'Swahili', own: 'Kiswahili', speech: 'sw' },
+    { code: 'am', en: 'Amharic', own: 'አማርኛ', speech: 'am-ET' },
+    { code: 'ru', en: 'Russian', own: 'Русский', speech: 'ru-RU' },
+    { code: 'uk', en: 'Ukrainian', own: 'Українська', speech: 'uk-UA' },
+    { code: 'ko', en: 'Korean', own: '한국어', speech: 'ko-KR' },
+    { code: 'tl', en: 'Filipino (Tagalog)', own: 'Filipino', speech: 'fil-PH' },
+  ],
+  TR_MAX: 12, // languages on one question
+  TR_LEN: { q: 2000, lane: 40, card: 120, piece: 48 }, // a translation may run longer than the English (24, 60 and 24 characters)
+  lang: code => SK.LANGS.find(l => l.code === code) || null,
+  // The same rules as the server's cleanTr. `q` is the cleaned question the translations belong to (its lane, card and piece ids decide what is
+  // kept). Returns undefined when nothing is left. Text with markup is cleaned like the question text: only <b> <i> <u> <br>.
+  cleanTr(tr, q) {
+    if (!tr || typeof tr !== 'object' || Array.isArray(tr) || !q) return undefined;
+    const L = SK.TR_LEN, out = {};
+    const laneIds = new Set(q.kind === 'sort' && q.sort ? q.sort.lanes.map(l => l.id) : []);
+    const cardIds = new Set(q.kind === 'sort' && q.sort ? q.sort.cards.map(c => c.id) : []);
+    const pieceIds = new Set(q.model ? q.model.pieces.map(p => p.id) : []);
+    const map = (src, ok, n, key) => {
+      const o = {}; if (!src || typeof src !== 'object' || Array.isArray(src)) return o;
+      Object.keys(src).forEach(k => { const id = key(k); if (id !== null && ok.has(id) && typeof src[k] === 'string') { const t = SK.str(src[k], n); if (t) o[id] = t; } });
+      return o;
+    };
+    SK.LANGS.forEach(l => {
+      const e = Object.prototype.hasOwnProperty.call(tr, l.code) ? tr[l.code] : null;
+      if (!e || typeof e !== 'object' || Object.keys(out).length >= SK.TR_MAX) return;
+      const c = {}, text = typeof e.q === 'string' ? SK.cleanHtml(e.q.slice(0, L.q)) : '';
+      if (SK.plain(text).trim()) c.q = text;
+      const lanes = map(e.lanes, laneIds, L.lane, k => (/^[A-Za-z0-9]{1,8}$/.test(k) ? k : null));
+      const cards = map(e.cards, cardIds, L.card, k => (/^\d{1,7}$/.test(k) ? +k : null));
+      const pieces = map(e.pieces, pieceIds, L.piece, k => (/^\d{1,7}$/.test(k) ? +k : null));
+      if (Object.keys(lanes).length) c.lanes = lanes; if (Object.keys(cards).length) c.cards = cards; if (Object.keys(pieces).length) c.pieces = pieces;
+      if (Object.keys(c).length) out[l.code] = c;
+    });
+    return Object.keys(out).length ? out : undefined;
+  },
+  // which languages are filled in, in the order of SK.LANGS
+  trLangs: q => (q && q.tr ? SK.LANGS.filter(l => q.tr[l.code]).map(l => l.code) : []),
+
   // The same rules the server applies. Returns null unless there are 2+ lanes and 2+ cards that each belong in a lane.
   clean(s) {
     if (!s || typeof s !== 'object') return null;
@@ -281,6 +341,7 @@ const SK = {
       if (!problems.length) { q = { question: text, bg, img: bg === 'photo' ? img : null }; if (model) q.model = model; }
     }
     if (q && tg.tags.length) q.tags = tg.tags;
+    if (q && raw.tr != null) { const tr = SK.cleanTr(raw.tr, q); if (tr) q.tr = tr; else notes.push('the translations did not match this question, so they were left out'); }
     return { q: problems.length ? null : q, problems, notes };
   },
   // Find the JSON in a reply that may be wrapped in a code block or have sentences around it: from a "[" or "{" to its matching close.
@@ -350,7 +411,7 @@ const SK = {
   csv(rows) { return '﻿' + rows.map(r => r.map(x => { x = String(x == null ? '' : x); if (/^[=+\-@]/.test(x)) x = "'" + x; return /[",\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; }).join(',')).join('\r\n'); },
 
   // a sticky note
-  note(card, cls) { const d = document.createElement('div'); d.className = 'nc' + (cls ? ' ' + cls : ''); d.dataset.card = card.id; d.textContent = card.text; return d; },
+  note(card, cls) { const d = document.createElement('div'); d.className = 'nc' + (cls ? ' ' + cls : ''); d.dataset.card = card.id; d.dir = 'auto'; d.textContent = card.text; return d; },
   // Drag sticky notes (mouse or touch). Drop zones are any element with data-zone; onDrop(cardId, zone) runs on release.
   // A press that barely moves is a tap, not a drag: nothing happens here and the page's own click handler gets it.
   drag(root, onDrop) {
