@@ -108,8 +108,29 @@ button{cursor:pointer}
 #qbox{position:fixed;top:12px;left:50%;transform:translateX(-50%);width:min(900px,calc(100% - 24px));z-index:12;background:var(--c-question);color:#fff;border-radius:var(--r-lg);padding:10px 12px 10px 18px;font-size:var(--fs-xl);display:flex;gap:12px;align-items:flex-start;box-shadow:var(--sh-2)}
 #qbox span{padding-top:2px}
 #qt{flex:none;border:0;background:rgba(255,255,255,.15);color:#fff;border-radius:var(--r-sm);min-height:44px;padding:0 14px;font-size:var(--fs-sm)}
-#qbox.min{width:auto}#qbox.min span{display:none}#qbox.min #qt:before{content:'Show'}
-#qbox:not(.min) #qt:before{content:'Hide'}
+#qbox.min{width:auto}#qbox.min span{display:none}#qbox.min #qt:before{content:var(--t-show,'Show')}
+#qbox:not(.min) #qt:before{content:var(--t-hide,'Hide')}
+/* language: the globe and speaker buttons in the question bar, the picker panel, and right-to-left text */
+.qbtn{flex:none;display:inline-flex;align-items:center;gap:6px;border:0;background:rgba(255,255,255,.15);color:#fff;border-radius:var(--r-sm);min-height:44px;min-width:44px;padding:0 12px;font-size:var(--fs-sm);font-weight:700;justify-content:center}
+.qbtn svg{width:20px;height:20px;flex:none}
+.qbtn[aria-pressed=true],.qbtn[aria-expanded=true]{background:#fff;color:var(--c-question)}
+#qbox.min .qbtn{display:none}
+#langpanel{position:fixed;top:72px;right:max(12px,calc(50% - 450px));z-index:25;width:min(300px,calc(100% - 24px));background:#fff;color:var(--c-ink,#111827);border-radius:var(--r-lg);box-shadow:var(--sh-3);padding:12px;display:flex;flex-direction:column;gap:8px;max-height:calc(100% - 96px);overflow:auto}
+#langpanel[hidden]{display:none}
+#langpanel h2{margin:0;font-size:var(--fs-md)}
+#langpanel .lopt{display:flex;align-items:center;gap:8px;width:100%;min-height:48px;padding:0 12px;border:1px solid var(--line);border-radius:var(--r-md);background:#fff;font-size:var(--fs-lg);font-weight:600;text-align:start;justify-content:flex-start}
+#langpanel .lopt[aria-pressed=true]{border-color:var(--c-primary);box-shadow:inset 0 0 0 2px var(--c-primary);background:var(--c-primary-soft,#eff6ff)}
+#langpanel label.both{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:600}
+#langpanel label.both input{width:22px;height:22px;flex:none}
+#vmsg{position:fixed;top:76px;left:50%;transform:translateX(-50%);z-index:26;max-width:calc(100% - 24px);background:var(--c-warn);color:#fff;border-radius:var(--r-lg);padding:8px 16px;font-size:var(--fs-md);text-align:center}
+#vmsg[hidden]{display:none}
+#jlang{width:100%;min-height:48px;font-size:var(--fs-lg);margin-bottom:12px}
+.en2{margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,.35);font-size:.85em;opacity:.92;direction:ltr;text-align:left;unicode-bidi:isolate}
+.en2.miss{font-style:italic;direction:inherit;text-align:start}
+.rtl #jf,.rtl #frzcard,.rtl #pulse,.rtl #smsg,.rtl #netbar,.rtl #sdone,.rtl #tmenu,.rtl #langpanel,.rtl #spile h4,.rtl #lockmsg,.rtl #projnote,.rtl #sortscore{direction:rtl}
+.rtl #langpanel .lopt{direction:ltr}
+.rtl #qbox .qtx{direction:rtl}
+.rtl #codewrap,.rtl #code,.rtl #name{direction:ltr}
 #tools{display:flex;flex-direction:column;gap:6px;padding:8px;width:84px;flex:none}
 #drawer{position:fixed;left:0;top:0;bottom:0;width:340px;z-index:20;background:var(--c-bg);box-shadow:var(--sh-3);transform:translateX(-105%);transition:transform .3s cubic-bezier(.2,.9,.3,1.03);display:flex;flex-direction:column;border-radius:0 18px 18px 0}
 #drawer.open{transform:none}
@@ -346,6 +367,8 @@ body.locked #qbox #qt{background:rgba(255,255,255,.2)}
  <div id="join">
   <form class="card" id="jf">
    <div class="brand" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><rect width="32" height="32" rx="9" fill="#1e3a8a"/><path d="M9 22.5c3-8 6-11 9-9s-1 7 5 2.5" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="23" cy="9" r="2.4" fill="#fbbf24"/></svg>Draw It Out</div>
+   <label for="jlang">Language</label>
+   <select id="jlang" aria-label="Language"></select>
    <h1>Join class</h1>
    <p id="jh">Type your class code</p>
    <label for="code">Class code</label>
@@ -361,7 +384,9 @@ body.locked #qbox #qt{background:rgba(255,255,255,.2)}
  </div>
 
  <div id="play" hidden>
-  <div id="qbox"><button id="tm" type="button" aria-haspopup="true" hidden></button><div id="tpill" role="timer" aria-label="Time left" hidden><span id="tdig"></span><span id="tw"></span></div><div class="qtx"><small id="sortscore" hidden></small><small id="projnote" hidden>Your work is on the projector. You cannot draw now.</small><span id="q"></span></div><button id="qt" aria-label="Show or hide the question"></button></div>
+  <div id="qbox"><button id="tm" type="button" aria-haspopup="true" hidden></button><div id="tpill" role="timer" aria-label="Time left" hidden><span id="tdig"></span><span id="tw"></span></div><div class="qtx"><small id="sortscore" hidden></small><small id="projnote" hidden>Your work is on the projector. You cannot draw now.</small><span id="q" dir="auto"></span></div><button id="speak" class="qbtn" type="button" aria-label="Read aloud" title="Read aloud" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg></button><button id="langbtn" class="qbtn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Language" title="Language"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg><b id="langcur">EN</b></button><button id="qt" aria-label="Show or hide the question"></button></div>
+  <div id="langpanel" role="dialog" aria-label="Language" hidden></div>
+  <div id="vmsg" role="status" aria-live="polite" hidden></div>
   <div id="tmenu" hidden>
    <button type="button" class="mi" id="tmleave"><svg data-i="leave"></svg> Leave this class</button>
    <div id="tmask" hidden><p>Leave this class? You can join again with your class code.</p><div class="rowb"><button type="button" class="btn" id="stay">Stay</button><button type="button" class="btn red" id="leave">Leave</button></div></div>
@@ -422,6 +447,7 @@ body.locked #qbox #qt{background:rgba(255,255,255,.2)}
 <script src="/icons.js"></script>
 <script src="/common.js"></script>
 <script src="/sortkit.js"></script>
+<script src="/i18n.js"></script>
 <script src="/sortstu.js"></script>
 <script src="/modelstu.js"></script>
 <script src="/timerkit.js"></script>
@@ -554,12 +580,13 @@ $('#jf').onsubmit = e => {
 };
 function renderTeam() {
   const t = tmList.find(x => x.id === tmMy), el = $('#tm'); el.hidden = false;
-  el.textContent = (tmIni ? tmIni + ' · ' : '') + (t ? (t.emoji ? t.emoji + ' ' : '') + t.name + ' · ' + (tmSc[t.id] || 0) + ' pts' : 'No team yet');
+  el.textContent = (tmIni ? tmIni + ' · ' : '') + (t ? (t.emoji ? t.emoji + ' ' : '') + t.name + ' · ' + (tmSc[t.id] || 0) + ' pts' : LANG.t('No team yet')); // (#tm is not scanned: team names are the teacher's)
   el.style.setProperty('--tc', t ? t.color : '#6b7280');
 }
 
 function setQ(nq) {
-  q = nq; bump(); $('#q').innerHTML = q.question || 'Waiting for your teacher’s question…'; // server-sanitized: only b/i/u/br
+  q = nq; bump(); $('#q').innerHTML = q.question || LANG.t('Waiting for your teacher’s question…'); // server-sanitized: only b/i/u/br (and the translated words, cleaned the same way)
+  speakUi();
   im = loadImg(q.img, draw); draw();
 }
 function applyLock(proj) { // work on the projector can't be changed
@@ -606,6 +633,8 @@ function applyFreeze(on) {
 }
 
 function onmsg(m) {
+  // the question arrives in English with the teacher's translations inside it; the pages below get the student's language
+  if (m.q && (m.t === 'joined' || m.t === 'q' || m.t === 'restore')) { if (m.t !== 'restore') LANG.stop(); LANG.setQ(m.q); m.q = LANG.view(m.q); }
   if (MP.msg(m)) return;
   if (SS.msg(m)) return;
   if (m.t === 'peek') {
@@ -635,7 +664,7 @@ function onmsg(m) {
   else if (m.t === 'mode') applySimple(!!m.simple);
   else if (m.t === 'kicked') { // teacher cleared the class
     sessionStorage.removeItem('do_id_' + target.code); sessionStorage.removeItem('do_tok_' + target.code); sessionStorage.removeItem('do_rid_' + target.code); resuming = false;
-    target = id = null; loaded = false; resetDoc([]); SS.newQ(null); MP.newQ(null); applyLock(false); applyFreeze(false); setPulse(null, false);
+    target = id = null; loaded = false; LANG.setQ(null); resetDoc([]); SS.newQ(null); MP.newQ(null); applyLock(false); applyFreeze(false); setPulse(null, false);
     $('#play').hidden = true; $('#join').hidden = false; document.body.classList.remove('playing'); jshow('code'); $('#err').textContent = m.why === undefined ? 'This class has ended. Your teacher will tell you when to join again.' : m.why;
   } else if (m.t === 'q') { setQ(m.q); resetDoc([]); SS.newQ(m.q); MP.newQ(m.q); setPulse(null, false); } // a new drawing = a new colour to pick
   else if (m.t === 'size') { W = m.bw; H = m.bh; V = { z: 1, ox: 0, oy: 0 }; layout(); } // the server accepted the new page shape
@@ -1006,6 +1035,58 @@ new ResizeObserver(()=>{const d=devicePixelRatio||1;if(!cv.clientWidth||!cv.clie
 addEventListener('pieceimg',()=>{if(MP.active()){bump();draw()}}); // a piece's own picture arrived
 MP.init({send:o=>ws.send(o),bump,draw,W:()=>W,H:()=>H,cantEdit,tool:()=>S.tool,setTool});
 renderOpts();
+
+// ---- language: a picker on the join screen and a globe button in class; read aloud; English is always one tap away ----
+const jl = $('#jlang'), lb = $('#langbtn'), lp = $('#langpanel'), spk = $('#speak'), vmsg = $('#vmsg');
+const mkOpt = l => { const o = document.createElement('option'); o.value = l.code; o.textContent = l.own; o.lang = l.code; return o; };
+function fillJoinLang() {
+  const all = LANG.options(null); if (!all.some(l => l.code === LANG.code)) all.push(LANG.info(LANG.code));
+  jl.replaceChildren(...all.map(mkOpt)); jl.value = LANG.code;
+}
+jl.onchange = () => LANG.set(jl.value);
+let vT = 0;
+function flashV(text) { vmsg.textContent = text; vmsg.hidden = false; clearTimeout(vT); vT = setTimeout(() => { vmsg.hidden = true; }, 4500); }
+function langPanel() {
+  lp.replaceChildren();
+  const h = document.createElement('h2'); h.textContent = 'Language'; lp.append(h);
+  const all = LANG.options(LANG.raw); if (!all.some(l => l.code === LANG.code)) all.push(LANG.info(LANG.code));
+  all.forEach(l => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'lopt'; b.lang = l.code; b.textContent = l.own; b.setAttribute('aria-pressed', String(l.code === LANG.code));
+    b.onclick = () => { LANG.set(l.code); langPanel(); }; lp.append(b);
+  });
+  const lab = document.createElement('label'), cb = document.createElement('input'); lab.className = 'both'; cb.type = 'checkbox'; cb.checked = LANG.both; cb.disabled = LANG.code === 'en';
+  cb.onchange = () => LANG.setBoth(cb.checked); lab.append(cb, document.createTextNode('Show English too')); lp.append(lab);
+  LANG.scan(lp);
+}
+function openLang(on) {
+  lp.hidden = !on; lb.setAttribute('aria-expanded', String(on));
+  if (on) { langPanel(); const f = lp.querySelector('.lopt[aria-pressed=true]') || lp.querySelector('.lopt'); if (f) f.focus(); } else if (document.activeElement && lp.contains(document.activeElement)) lb.focus();
+}
+lb.onclick = e => { e.stopPropagation(); openLang(lp.hidden); };
+document.addEventListener('click', e => { if (!lp.hidden && !lp.contains(e.target) && !lb.contains(e.target)) openLang(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !lp.hidden) { e.preventDefault(); openLang(false); } });
+// the read-aloud button shows once there is a question and the device can speak at all
+function speakUi() {
+  const has = !!LANG.raw && !!(LANG.raw.question || LANG.raw.sort || LANG.raw.model);
+  spk.hidden = !has || !('speechSynthesis' in window);
+  const on = LANG.speaking; spk.setAttribute('aria-pressed', String(on));
+  spk.setAttribute('aria-label', on ? 'Stop reading' : 'Read aloud'); spk.title = on ? 'Stop reading' : 'Read aloud';
+}
+spk.onclick = () => {
+  if (LANG.speaking) { LANG.stop(); return; }
+  if (!LANG.canSpeak()) return flashV(LANG.t('This device has no voice for this language.'));
+  LANG.speak(LANG.readText(LANG.raw));
+};
+LANG.onSpeak(speakUi);
+if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = () => {};
+LANG.onChange(code => {
+  $('#langcur').textContent = code === 'en' ? 'EN' : code.toUpperCase();
+  fillJoinLang(); LANG.stop();
+  if (LANG.raw) { const v = LANG.view(LANG.raw); setQ(v); SS.restore(v); MP.restore(v); } // same answers, new words
+  if (!lp.hidden) langPanel();
+  speakUi();
+});
+LANG.watch(document.body); fillJoinLang(); $('#langcur').textContent = LANG.code === 'en' ? 'EN' : LANG.code.toUpperCase(); LANG.apply();
 </script>
 </body>
 </html>

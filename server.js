@@ -212,12 +212,45 @@ function cleanModel(m) {
   if (spots === 'shown') pieces.forEach(p => { p.kx = pos[p.id].x; p.ky = pos[p.id].y; if (p.turn) p.ka = ka[p.id]; });
   return { pub: { stage, spots, fb: m.fb === 'now' ? 'now' : 'reveal', pieces }, key: { pos, idea, tol, tols, ang: ka, atol } };
 }
+// ---- translations: the teacher's own words for students who read another language (a copy of SK.cleanTr in public/sortkit.js) ----
+// tr = { es: { q:'<html>', lanes:{ A:'…' }, cards:{ 1:'…' }, pieces:{ 1:'…' } }, … }. Display text only: it is matched to lanes, cards and pieces by
+// id, never graded, and holds nothing from the answer key, so it goes to students and the projector like the question does.
+const TR_LANGS = ['es', 'ar', 'ht', 'fr', 'so', 'vi', 'zh', 'pt', 'bn', 'hi', 'ur', 'fa', 'ps', 'ne', 'my', 'sw', 'am', 'ru', 'uk', 'ko', 'tl'];
+const TR_MAX = 12, TR_LEN = { q: 2000, lane: 40, card: 120, piece: 48 };
+function cleanTr(tr, pub) {
+  if (!tr || typeof tr !== 'object' || Array.isArray(tr)) return null;
+  const sq = pub.kind === 'sort' ? pub.sort : null;
+  const laneIds = new Set(sq ? sq.lanes.map(l => l.id) : []), cardIds = new Set(sq ? sq.cards.map(c => c.id) : []), pieceIds = new Set(pub.model ? pub.model.pieces.map(p => p.id) : []);
+  const map = (src, ok, n, key) => {
+    const o = {}; if (!src || typeof src !== 'object' || Array.isArray(src)) return o;
+    Object.keys(src).forEach(k => { const id = key(k); if (id !== null && ok.has(id) && typeof src[k] === 'string') { const t = cstr(src[k], n); if (t) o[id] = t; } });
+    return o;
+  };
+  const out = {};
+  TR_LANGS.forEach(code => {
+    const e = Object.prototype.hasOwnProperty.call(tr, code) ? tr[code] : null;
+    if (!e || typeof e !== 'object' || Object.keys(out).length >= TR_MAX) return;
+    const c = {}, text = typeof e.q === 'string' ? cleanHtml(e.q.slice(0, TR_LEN.q)) : '';
+    if (text.replace(/<[^>]*>/g, '').trim()) c.q = text;
+    const lanes = map(e.lanes, laneIds, TR_LEN.lane, k => (/^[A-Za-z0-9]{1,8}$/.test(k) ? k : null));
+    const cards = map(e.cards, cardIds, TR_LEN.card, k => (/^\d{1,7}$/.test(k) ? +k : null));
+    const pieces = map(e.pieces, pieceIds, TR_LEN.piece, k => (/^\d{1,7}$/.test(k) ? +k : null));
+    if (Object.keys(lanes).length) c.lanes = lanes; if (Object.keys(cards).length) c.cards = cards; if (Object.keys(pieces).length) c.pieces = pieces;
+    if (Object.keys(c).length) out[code] = c;
+  });
+  return Object.keys(out).length ? out : null;
+}
 // one door for every question that arrives: { nq, nk } or null when it is not complete
 function cleanQuestion(m) {
-  if (m.kind === 'sort') { const c = cleanSort(m); return c && { nq: c.pub, nk: c.key }; }
-  const nq = cleanQ(m);
-  if (m.model !== undefined && m.model !== null) { const c = cleanModel(m.model); if (!c) return null; nq.model = c.pub; return { nq, nk: c.key }; }
-  return { nq, nk: null };
+  let r;
+  if (m.kind === 'sort') { const c = cleanSort(m); r = c && { nq: c.pub, nk: c.key }; }
+  else {
+    const nq = cleanQ(m);
+    if (m.model !== undefined && m.model !== null) { const c = cleanModel(m.model); r = c && { nq: { ...nq, model: c.pub }, nk: c.key }; }
+    else r = { nq, nk: null };
+  }
+  if (r && m.tr != null) { const tr = cleanTr(m.tr, r.nq); if (tr) r.nq.tr = tr; }
+  return r;
 }
 const modelOf = r => r.q.model || null;
 // a student's moved pieces, rebuilt against the live question: { pieceId: { x, y } } (a piece the student has not moved is not in it)

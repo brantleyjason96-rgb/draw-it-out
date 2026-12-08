@@ -1706,5 +1706,121 @@ await test('the Figtree font file is served as woff2', async () => {
   assert.equal(r.headers.get('content-type'), 'font/woff2');
 });
 
+
+// ---- translations for multilingual learners: the teacher's words, shown to the students who pick that language ----
+const TR_LANES = [{ id: 'A', name: 'Igneous' }, { id: 'B', name: 'Sedimentary' }];
+const TR_CARDS = [{ id: 1, text: 'Granite', lane: 'A', idea: 'Cooling' }, { id: 2, text: 'Sandstone', lane: 'B', idea: 'Grains' }];
+const TR_RAW = { es: { q: 'Clasifica cada <b>roca</b>.', lanes: { A: 'Ígnea', B: 'Sedimentaria' }, cards: { 1: 'Granito', 2: 'Arenisca' } }, ar: { q: 'صنّف كل صخرة.', lanes: { A: 'نارية' }, cards: { 2: 'حجر رملي' } } };
+
+await test('translations: the browser and the server keep and drop exactly the same words', async () => {
+  const hostile = { ...TR_RAW, xx: { q: 'not a language' }, __proto__: { fr: { q: 'inherited' } }, so: { q: '<script>alert(1)</script>Salaan', lanes: { A: 'x', Z: 'no such lane', '__proto__': 'y' }, cards: { 1: 'k', 99: 'no such card', abc: 'z' }, pieces: { 1: 'no pieces here' } }, vi: 'a string', zh: { q: '   ' } };
+  const mine = okQ({ question: 'Sort', kind: 'sort', sort: { lanes: TR_LANES, cards: TR_CARDS }, tr: hostile });
+  const h = client(); await h.ready; h.send({ t: 'host', code: 'TRANS', key: KEY }); await h.wait('state');
+  h.send({ t: 'q', kind: 'sort', question: 'Sort', sort: { lanes: TR_LANES, cards: TR_CARDS }, tr: hostile }); await sleep(80);
+  const srv = h.last('q').q;
+  assert.deepEqual(mine.tr, srv.tr, 'same result in the browser and on the server');
+  assert.deepEqual(Object.keys(srv.tr), ['es', 'ar', 'so'], 'unknown languages, inherited keys, non-objects and empty entries are dropped');
+  assert.ok(!/<script/i.test(JSON.stringify(srv.tr)), 'markup other than b, i, u and br is stripped');
+  assert.deepEqual(srv.tr.so.lanes, { A: 'x' }); assert.deepEqual(srv.tr.so.cards, { 1: 'k' }); assert.equal(srv.tr.so.pieces, undefined, 'ids that are not on this question are dropped');
+  assert.equal(srv.tr.es.q, 'Clasifica cada <b>roca</b>.', 'bold is kept');
+  h.ws.close();
+});
+
+await test('translations: students and the projector get them, and the answer key is not in them', async () => {
+  const h = client(); await h.ready; h.send({ t: 'host', code: 'TRANS2', key: KEY }); await h.wait('state');
+  const s = client(); await s.ready; s.send({ t: 'join', code: 'TRANS2', name: 'Ana', bw: 800, bh: 500 }); await s.wait('joined');
+  s.clear(); h.send({ t: 'q', kind: 'sort', question: 'Sort', sort: { lanes: TR_LANES, cards: TR_CARDS }, tr: TR_RAW }); await sleep(100);
+  const q = s.last('q').q;
+  assert.equal(q.tr.es.lanes.A, 'Ígnea'); assert.equal(q.tr.es.cards[2], 'Arenisca'); assert.equal(q.tr.ar.cards[2], 'حجر رملي');
+  assert.ok(!('lane' in q.sort.cards[0]) && !('idea' in q.sort.cards[0]), 'still no key on a card');
+  assert.ok(!JSON.stringify(q).includes('Cooling'), 'ideas never reach a student');
+  // a student who joins later, or rejoins, gets the translations too
+  const late = client(); await late.ready; late.send({ t: 'join', code: 'TRANS2', name: 'Bo', bw: 800, bh: 500 }); const j = await late.wait('joined');
+  assert.equal(j.q.tr.es.q, 'Clasifica cada <b>roca</b>.');
+  // translations on a draw question and a question with pieces
+  h.send({ t: 'q', question: 'Draw it', bg: 'blank', tr: { fr: { q: 'Dessine-le', lanes: { A: 'no lanes on a draw question' } } } }); await sleep(80);
+  assert.deepEqual(s.last('q').q.tr, { fr: { q: 'Dessine-le' } });
+  h.send({ t: 'q', question: 'Place', bg: 'blank', model: { pieces: [{ id: 1, label: 'Sun', art: 'sun', x: 100, y: 100, kx: 300, ky: 300 }, { id: 2, label: 'Earth', art: 'earth', x: 500, y: 100, kx: 600, ky: 300 }] }, tr: { es: { q: 'Coloca', pieces: { 1: 'Sol', 2: 'Tierra', 3: 'no' } } } }); await sleep(80);
+  assert.deepEqual(s.last('q').q.tr.es.pieces, { 1: 'Sol', 2: 'Tierra' });
+  // a question without translations is exactly as before
+  h.send({ t: 'q', question: 'Plain', bg: 'blank' }); await sleep(80); assert.ok(!('tr' in s.last('q').q));
+  [h, s, late].forEach(c => c.ws.close());
+});
+
+await test('translations: limits (12 languages, lengths) and a restored question keep them', async () => {
+  const many = Object.fromEntries(SK.LANGS.map(l => [l.code, { q: 'x ' + l.code }]));
+  const c = okQ({ question: 'Q', bg: 'blank', tr: many }); assert.equal(Object.keys(c.tr).length, SK.TR_MAX);
+  const long = SK.cleanTr({ es: { q: 'y'.repeat(5000), lanes: { A: 'l'.repeat(90) }, cards: { 1: 'c'.repeat(300) } } }, okQ({ question: 'Sort', kind: 'sort', sort: { lanes: TR_LANES, cards: TR_CARDS } }));
+  assert.equal(long.es.lanes.A.length, 40); assert.equal(long.es.cards[1].length, 120); assert.ok(long.es.q.length <= 2000);
+  assert.equal(SK.cleanTr(null, c), undefined); assert.equal(SK.cleanTr([], c), undefined); assert.equal(SK.cleanTr({ es: { lanes: { A: 'x' } } }, c), undefined, 'a lane translation on a draw question is nothing');
+  const bad = SK.checkQuestion({ question: 'Q', bg: 'blank', tr: { xx: { q: 'nope' } } }); assert.ok(bad.q && !bad.q.tr && bad.notes.some(n => /translations/.test(n)), 'unusable translations are left out with a note, the question is kept');
+  const h = client(); await h.ready; h.send({ t: 'host', code: 'TRANS3', key: KEY }); await h.wait('state');
+  h.send({ t: 'restore', question: 'Q', bg: 'blank', tr: { es: { q: 'P' } }, at: Date.now() - 1000 }); await sleep(80);
+  assert.deepEqual(h.last('restore').q.tr, { es: { q: 'P' } }); h.ws.close();
+});
+
+// the page's own words: every row is complete, and a translation keeps the {n} and {lane} the English has
+const LANG_STUB = (code, both) => {
+  const mem = { do_lang: code, do_lang_both: both ? '1' : '0' };
+  return new Function('SK', 'localStorage', 'document', 'NodeFilter', 'MutationObserver', 'speechSynthesis', fs.readFileSync('public/i18n.js', 'utf8') + '\nreturn LANG;')(SK, { getItem: k => mem[k] ?? null, setItem: (k, v) => { mem[k] = v; } }, {}, {}, class {}, undefined);
+};
+await test('i18n: the table is complete in every language, with the same {placeholders}', () => {
+  const L = LANG_STUB('en');
+  const langs = SK.LANGS.filter(l => l.ui).map(l => l.code); assert.deepEqual(langs, ['es', 'ar', 'ht', 'fr', 'so', 'vi', 'zh', 'pt']);
+  L.KEYS.forEach(k => langs.forEach(c => {
+    const v = L.UI[c][k]; assert.ok(v && v.trim(), c + ' is missing: ' + k);
+    assert.deepEqual((v.match(/\{\w+\}/g) || []).sort(), (k.match(/\{\w+\}/g) || []).sort(), c + ' changed a placeholder in: ' + k);
+  }));
+  // every string the student page, the sort screen and the pieces screen write must be in the table
+  const src = ['public/sortstu.js', 'public/modelstu.js', 'public/index.html'].map(f => fs.readFileSync(f, 'utf8')).join('\n');
+  ['I’m done', 'Your answer was sent.', 'Waiting for your teacher’s question…', 'I need help', 'Reset pieces', 'Time is up. Finish your thought.', 'Tap your team first', 'Type a nickname', 'Cards to sort ({n})', 'Goes in {lane}', '{n} of {m} pieces moved', '{n} of {m} placed', 'You got {n} of {m}'].forEach(k => assert.ok(L.KEYS.includes(k), 'not in the table: ' + k));
+  ['I’m done', 'Your answer was sent.', 'Waiting for your teacher’s question…', 'Reset pieces', 'Tap your team first'].forEach(k => assert.ok(src.includes(k), 'the page no longer says: ' + k));
+});
+await test('i18n: the page’s words, and the question in the student’s language with the same ids', () => {
+  const q = okQ({ question: 'Sort <b>each</b> rock.', kind: 'sort', sort: { lanes: TR_LANES, cards: TR_CARDS }, tr: TR_RAW });
+  const pub = JSON.parse(JSON.stringify({ ...q, sort: { ...q.sort, cards: q.sort.cards.map(({ id, text }) => ({ id, text })) } })); // what a student receives (no key)
+  const en = LANG_STUB('en'); assert.equal(en.view(pub), pub, 'English is the question as it is'); assert.equal(en.t('Join'), 'Join'); assert.equal(en.t('Goes in {lane}', { lane: 'A' }), 'Goes in A');
+  const es = LANG_STUB('es'), v = es.view(pub);
+  assert.equal(v.question, 'Clasifica cada <b>roca</b>.'); assert.deepEqual(v.sort.lanes, [{ id: 'A', name: 'Ígnea' }, { id: 'B', name: 'Sedimentaria' }]); assert.deepEqual(v.sort.cards, [{ id: 1, text: 'Granito' }, { id: 2, text: 'Arenisca' }]);
+  assert.deepEqual(pub.sort.lanes.map(l => l.name), ['Igneous', 'Sedimentary'], 'the original is not changed');
+  assert.equal(es.t('Join'), 'Unirse'); assert.equal(es.t('Goes in {lane}', { lane: 'Ígnea' }), 'Va en Ígnea'); assert.equal(es.t('not in the table'), 'not in the table', 'anything unknown stays English');
+  // Arabic: a lane or card the teacher did not translate stays English, and text reads right to left
+  const ar = LANG_STUB('ar'), a = ar.view(pub); assert.deepEqual(a.sort.lanes.map(l => l.name), ['نارية', 'Sedimentary']); assert.equal(a.sort.cards[0].text, 'Granite'); assert.equal(ar.dirOf('ar'), 'rtl'); assert.equal(ar.dirOf('es'), 'ltr');
+  // "Show English too"
+  const both = LANG_STUB('es', true), b = both.view(pub); assert.equal(b.sort.cards[0].text, 'Granito (Granite)'); assert.match(b.question, /Clasifica cada <b>roca<\/b>\.<div class="en2">Sort <b>each<\/b> rock\.<\/div>/);
+  // a language with no words on this question: English, plus a note in the student's language
+  const so = LANG_STUB('so'), n = so.view(pub); assert.equal(n.sort.cards[0].text, 'Granite'); assert.match(n.question, /Macallinkaagu weli ma darin tarjumaad/);
+  assert.equal(so.view({ question: '', bg: 'blank' }).question, '', 'no note on an empty question');
+  // read aloud reads the translated words only
+  assert.equal(es.readText(pub), 'Clasifica cada roca. Ígnea. Sedimentaria. Granito. Arenisca');
+  assert.deepEqual(es.options(pub).map(l => l.code).slice(0, 3), ['en', 'es', 'ar']); assert.ok(LANG_STUB('en').options({ tr: { bn: { q: 'x' } } }).some(l => l.code === 'bn'), 'a language only this question has is offered');
+});
+await test('i18n: pieces and a translated draw question', () => {
+  const q = okQ({ question: 'Place', bg: 'blank', model: { pieces: [{ id: 1, label: 'Sun', art: 'sun', x: 100, y: 100, kx: 300, ky: 300 }, { id: 2, label: 'Earth', art: 'earth', x: 500, y: 100, kx: 600, ky: 300 }] }, tr: { fr: { q: 'Place', pieces: { 1: 'Soleil' } } } });
+  const fr = LANG_STUB('fr'), v = fr.view(q); assert.deepEqual(v.model.pieces.map(p => p.label), ['Soleil', 'Earth']); assert.deepEqual(v.model.pieces.map(p => p.id), [1, 2]);
+});
+
+// the AI prompt for a whole set, and applying the reply
+await test('translate a set with AI: the prompt carries words only, the reply is checked and merged', () => {
+  const set = { name: 'Rocks', questions: [okQ({ question: 'Sort', kind: 'sort', tags: ['Rocks'], sort: { lanes: TR_LANES, cards: TR_CARDS } }), okQ({ question: 'Draw a volcano', bg: 'blank' })] };
+  const p = AIB.buildTranslatePrompt(set, ['es', 'ar', 'xx', 'es']);
+  assert.ok(/Spanish \("es"\)/.test(p) && /Arabic \("ar"\)/.test(p) && !/xx/.test(p), 'known languages, once each');
+  assert.ok(!/Cooling|Grains|"lane"|Rocks"\]|tags/.test(p.split('THE QUESTIONS')[1]), 'no answer key, ideas or tags in the questions part');
+  assert.ok(p.includes('"id":1,"text":"Granite"') && p.includes('Draw a volcano'));
+  const reply = 'Here you go:\n```json\n{"translations":[{"n":1,"tr":{"es":{"q":"Clasifica","lanes":{"A":"Ígnea","B":"Sedimentaria"},"cards":{"1":"Granito","2":"Arenisca"}}}},{"n":2,"tr":{"es":{"q":"Dibuja un volcán"}}},{"n":7,"tr":{"es":{"q":"x"}}}]}\n```';
+  const r = AIB.applyTranslations(set, reply);
+  assert.deepEqual([r.n, r.langs, r.skipped.length], [2, ['es'], 1]); assert.equal(set.questions[0].tr.es.cards[2], 'Arenisca'); assert.equal(set.questions[1].tr.es.q, 'Dibuja un volcán');
+  AIB.applyTranslations(set, '{"translations":[{"n":1,"tr":{"fr":{"q":"Classe"}}}]}'); assert.deepEqual(Object.keys(set.questions[0].tr), ['es', 'fr'], 'a new language is added, the old one stays');
+  assert.ok(AIB.applyTranslations(set, 'sorry, I cannot').error); assert.ok(AIB.applyTranslations(set, '{"translations":[{"n":1,"tr":{"xx":{"q":"a"}}}]}').error, 'nothing usable is an error and changes nothing');
+  assert.deepEqual(Object.keys(set.questions[0].tr), ['es', 'fr']);
+});
+await test('Build with AI: asks for translations only when you pick languages, and the example still passes the checker', () => {
+  const none = AIB.buildPrompt({ type: 'mix', goal: 'Rocks', n: 4 }), some = AIB.buildPrompt({ type: 'mix', goal: 'Rocks', n: 4, tr: ['es', 'so', 'xx'] });
+  assert.ok(!/TRANSLATIONS/.test(none)); assert.ok(/TRANSLATIONS/.test(some) && /Spanish/.test(some) && /Somali/.test(some) && !/xx/.test(some));
+  assert.ok(!/Only add "tr"/.test(some), 'a new set is written with translations, not only given them');
+  const ex = AIB.examples(AIB.clampOpts({ goal: 'x' })); assert.ok(SK.checkQuestion(ex.sort).q && SK.checkQuestion(ex.draw).q);
+  assert.deepEqual(AIB.clampOpts({ tr: ['es', 'es', 'ar', 'so', 'fr', 'vi'] }).tr, ['es', 'ar', 'so', 'fr'], 'at most 4 at a time');
+});
+
 console.log(pass + ' passed'); srv.kill();
 

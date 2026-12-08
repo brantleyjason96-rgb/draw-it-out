@@ -102,6 +102,16 @@ body{min-height:100vh;display:flex;flex-direction:column}
 .q .tgrow{margin-top:0}
 .tg.set{background:var(--c-fill);color:var(--c-ink-2);font-weight:600}
 #tagsec{display:flex;flex-direction:column}
+/* translations */
+.trlangs{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.trlangs .b{min-height:44px}.trlangs .b[aria-pressed=true]{background:var(--c-primary);color:#fff;border-color:var(--c-primary)}
+.trlangs select{min-height:44px}
+.trf{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-md);background:#fff}
+.trf .en{color:var(--c-ink-2);font-size:var(--fs-sm)}.trf .en b{font-weight:700}
+.trf input,.trf .trin{font:inherit;font-size:var(--fs-lg);min-height:44px;padding:8px 10px;border:1px solid var(--line2);border-radius:var(--r-md);background:#fff}
+.trf .trin{min-height:80px;line-height:1.4}
+.trf .lbl2{font-weight:700}
+.trdone{font-weight:600;color:var(--c-good-on-light,#166534)}
 /* ===== editor: the path back, the save status and one-line question rows ===== */
 .crumb{flex:1 1 auto}
 .crumb .cf{color:#fff;opacity:.75;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:22ch}
@@ -182,6 +192,10 @@ body{min-height:100vh;display:flex;flex-direction:column}
     <div id="tagbox"></div>
     <div class="mut" style="font-size:var(--fs-sm);margin-top:6px">Optional. Press Enter or comma to add a tag. Tags are for you only: students never see them, and the dashboard groups results by them.</div>
    </div>
+   <div id="trsec">
+    <button class="tog" id="trtog" type="button" aria-pressed="false" aria-expanded="false" aria-controls="trbody" style="width:100%;justify-content:space-between"><span>Translations <span class="mut" style="font-weight:400;font-size:var(--fs-sm)" id="trsum">for multilingual learners</span></span><i></i></button>
+    <div id="trbody" class="sec" hidden style="gap:12px;margin-top:10px"></div>
+   </div>
    <div id="drawopts">
     <div style="font-weight:700;margin-bottom:8px">Page background</div>
     <div class="bgs" id="bgs"></div>
@@ -251,11 +265,13 @@ body{min-height:100vh;display:flex;flex-direction:column}
 <script src="/common.js"></script>
 <script src="/sortkit.js"></script>
 <script src="/tcommon.js"></script>
+<script src="/aibuild.js"></script>
 <script src="/sortedit.js"></script>
 <script src="/modeledit.js"></script>
 <script>
 const sp = new URLSearchParams(location.search), classCode = (sp.get('code') || '').toUpperCase();
 let set = null, sel = -1, draft = null, dirty = false, pim = null;
+let trCode = null, trOpen = false; // translations panel: the language being edited, and whether the panel is open
 const BG = [['graph', 'Graph paper'], ['lined', 'Lined'], ['blank', 'Blank'], ['photo', 'Photo'], ['orbit', 'Orbit diagram'], ['rings', 'Earth’s layers'], ['phases', 'Moon orbit'], ['plates', 'Plate boundary']]; // the last four are drawn diagrams (common.js), made for pieces
 const backUrl = classCode ? '/class?code=' + classCode : '/teacher?tab=sets'; // back to where you came from: the class, or the Question sets library
 $('#back').href = backUrl; $('#backt').textContent = classCode ? ((periodOf(classCode) || {}).name || 'Class') : 'Question sets';
@@ -278,7 +294,7 @@ async function pick(i, force) {
   if (!force && dirty && !await ask('You have unsaved changes to this question.', { title: 'Leave without saving?', ok: 'Leave without saving', cancel: 'Stay and keep editing', danger: true })) return;
   sel = i; draft = i === -1 ? blank() : JSON.parse(JSON.stringify(set.questions[i])); dirty = false; modelStash = null; loadDraft(); renderAll();
 }
-function loadDraft() { $('#qin').innerHTML = clean(draft.question); tagbox.setTags(draft.tags || []); }
+function loadDraft() { $('#qin').innerHTML = clean(draft.question); tagbox.setTags(draft.tags || []); trCode = null; renderTr(); }
 function readDraft() { draft.question = clean($('#qin').innerHTML); }
 // What is saved and what is not: a line in the top bar, and a dot on the question being edited.
 function renderStatus() {
@@ -337,7 +353,7 @@ function renderAll() {
   $('#sname').replaceChildren(el('span', { textContent: set.name }), icoEl('edit', 'sm')); $('#sname').setAttribute('aria-label', 'Rename the set ' + set.name);
   const f = folderById(set.folder); $('#crumbf').hidden = !f || !!classCode; $('#crumbf').textContent = f ? f.name : '';
   document.title = set.name + ' – Draw It Out';
-  renderList(); renderRest(); renderStatus();
+  renderList(); renderRest(); renderStatus(); if (draft) renderTr();
 }
 const picked = new Set(); // questions ticked for "add a tag to several at once" (kept by object, so moving a question keeps its tick)
 let qmenu = null, dragFrom = -1;
@@ -500,9 +516,68 @@ ME.mount({
   },
   el: { rows: $('#mrows'), opts: $('#mopts'), canvas: $('#mcanvas'), tabs: $('#mtabs'), hint: $('#mhint') }
 });
+
+// ---- translations: what students who read another language see, written by you (or pasted back from an AI tool) ----
+// draft.tr = { es: { q:'<html>', lanes:{ A:'…' }, cards:{ 1:'…' }, pieces:{ 1:'…' } } }. They never touch the answer key: they are matched by id.
+const escHtml = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// everything on this question a student reads, in the order they meet it
+function trFields() {
+  const f = [{ k: 'q', label: 'Question', en: clean(draft.question), html: true }];
+  if (isSort() && draft.sort) {
+    (draft.sort.lanes || []).forEach(l => f.push({ k: 'lanes', id: l.id, label: 'Lane', en: l.name, max: SK.TR_LEN.lane }));
+    (draft.sort.cards || []).forEach(c => f.push({ k: 'cards', id: c.id, label: 'Card', en: c.text, max: SK.TR_LEN.card }));
+  } else if (draft.model) (draft.model.pieces || []).forEach(p => f.push({ k: 'pieces', id: p.id, label: 'Piece', en: p.label, max: SK.TR_LEN.piece }));
+  return f.filter(x => x.html || String(x.en || '').trim());
+}
+const trGet = (code, f) => { const e = draft.tr && draft.tr[code]; if (!e) return ''; return f.k === 'q' ? e.q || '' : (e[f.k] && e[f.k][f.id]) || ''; };
+const trSet = (code, f, v) => {
+  draft.tr = draft.tr || {}; const e = draft.tr[code] = draft.tr[code] || {};
+  if (f.k === 'q') { if (plain(v).trim()) e.q = v; else delete e.q; }
+  else { e[f.k] = e[f.k] || {}; const t = String(v).replace(/\s+/g, ' ').trim(); if (t) e[f.k][f.id] = t; else delete e[f.k][f.id]; if (!Object.keys(e[f.k]).length) delete e[f.k]; }
+  markDirty();
+};
+const trBlank = code => trFields().filter(f => !String(trGet(code, f)).trim() || (f.k === 'q' && !plain(trGet(code, f)).trim())).length;
+function renderTr() {
+  const langs = SK.LANGS.filter(l => draft.tr && draft.tr[l.code]).map(l => l.code), box = $('#trbody');
+  $('#trsum').textContent = langs.length ? langs.map(c => SK.lang(c).en).join(', ') : 'for multilingual learners';
+  $('#trtog').classList.toggle('on', trOpen); $('#trtog').setAttribute('aria-pressed', trOpen); $('#trtog').setAttribute('aria-expanded', trOpen); box.hidden = !trOpen;
+  if (!trOpen) return;
+  if (trCode && !langs.includes(trCode)) trCode = null;
+  if (!trCode) trCode = langs[0] || null;
+  box.replaceChildren(el('div', { className: 'mut', style: 'font-size:var(--fs-sm)', textContent: 'Students choose their language on their own page and read what you write here. Anything left blank stays in English. Translations are for reading only: they never change the answer key or the score. Finish the lanes, cards or pieces first, then translate.' }));
+  const bar = el('div', { className: 'trlangs', role: 'group' }); bar.setAttribute('aria-label', 'Languages for this question');
+  langs.forEach(c => { const n = trBlank(c); const b = el('button', { type: 'button', className: 'b', textContent: SK.lang(c).en + (n ? ' · ' + n + ' blank' : ' ✓'), onclick: () => { trCode = c; renderTr(); } }); b.setAttribute('aria-pressed', c === trCode); bar.append(b); });
+  const add = el('select', { id: 'tradd', className: 'b' }, el('option', { value: '', textContent: langs.length ? 'Add another language…' : 'Add a language…' }), ...SK.LANGS.filter(l => !langs.includes(l.code)).map(l => el('option', { value: l.code, textContent: l.en + ' · ' + l.own })));
+  add.setAttribute('aria-label', 'Add a language'); add.disabled = langs.length >= SK.TR_MAX;
+  add.onchange = () => { if (!add.value) return; draft.tr = draft.tr || {}; draft.tr[add.value] = {}; trCode = add.value; markDirty(); renderTr(); setTimeout(() => { const i = $('#trbody .trf input, #trbody .trf .trin'); if (i) i.focus(); }, 30); };
+  bar.append(add); box.append(bar);
+  if (!trCode) return;
+  const L = SK.lang(trCode), dir = L.dir || 'ltr';
+  trFields().forEach((f, i) => {
+    const id = 'trf' + i, en = f.html ? el('div', { className: 'en' }) : el('div', { className: 'en' }, el('span', { textContent: 'English: ' }), el('b', { textContent: f.en }));
+    if (f.html) { en.innerHTML = 'English: ' + (plain(f.en).trim() ? f.en : '<i>(type the English question first)</i>'); }
+    const lab = el('label', { className: 'lbl2', htmlFor: id, textContent: f.label + ' in ' + L.en });
+    let inp;
+    if (f.html) {
+      inp = el('div', { id, className: 'trin', contentEditable: 'true', role: 'textbox', lang: trCode, dir }); inp.setAttribute('aria-label', 'Question in ' + L.en); inp.innerHTML = clean(trGet(trCode, f));
+      inp.oninput = () => trSet(trCode, f, clean(inp.innerHTML));
+      inp.onblur = () => { const n = trBlank(trCode); const c = [...$('#trbody .trlangs').children].find(x => x.getAttribute('aria-pressed') === 'true'); if (c) c.textContent = L.en + (n ? ' · ' + n + ' blank' : ' ✓'); };
+      inp.onpaste = e => { e.preventDefault(); document.execCommand('insertText', false, (e.clipboardData || window.clipboardData).getData('text')); }; // plain text in; bold with Ctrl+B
+    } else {
+      inp = el('input', { id, type: 'text', lang: trCode, dir, maxLength: f.max, value: trGet(trCode, f) });
+      inp.oninput = () => trSet(trCode, f, inp.value);
+      inp.onchange = () => { const c = [...$('#trbody .trlangs').children].find(x => x.getAttribute('aria-pressed') === 'true'); const n = trBlank(trCode); if (c) c.textContent = L.en + (n ? ' · ' + n + ' blank' : ' ✓'); };
+    }
+    box.append(el('div', { className: 'trf' }, lab, en, inp));
+  });
+  box.append(el('div', { className: 'trlangs' }, el('button', { type: 'button', className: 'b', textContent: 'Remove ' + L.en, onclick: async () => {
+    if (!await ask('The ' + L.en + ' words for this question are deleted. Other languages stay.', { title: 'Remove ' + L.en + '?', ok: 'Remove', cancel: 'Keep it', danger: true })) return;
+    delete draft.tr[trCode]; if (!Object.keys(draft.tr).length) delete draft.tr; trCode = null; markDirty(); renderTr(); } })));
+}
+$('#trtog').onclick = () => { trOpen = !trOpen; renderTr(); };
 const finished = () => {
   readDraft();
-  const tg = o => { const t = canonTags(draft.tags); return t.length ? { ...o, tags: t } : o; };
+  const tg = o => { const t = canonTags(draft.tags), o2 = t.length ? { ...o, tags: t } : o, tr = SK.cleanTr(draft.tr, o2); return tr ? { ...o2, tr } : o2; };
   if (isSort()) { const sort = SK.clean(draft.sort); return sort ? tg({ question: draft.question, bg: 'blank', img: null, kind: 'sort', sort }) : null; }
   const bg = draft.bg === 'photo' && !draft.img ? 'blank' : draft.bg, o = { question: draft.question, bg, img: bg === 'photo' ? draft.img : null };
   if (draft.model) { const model = SK.cleanModel(draft.model); if (!model) return null; o.model = model; }
@@ -533,7 +608,7 @@ $('#sname').onclick = () => renameSetDialog(set, renderAll);
 $('#sendnow').onclick = () => {
   const q = finished(); if (!q) return tell(isSort() ? 'See the notes under the lanes and cards.' : 'See the notes under the pieces.', { title: isSort() ? 'This sort question is not finished yet' : 'This question with pieces is not finished yet' });
   if (!plain(q.question).trim() && !q.img) return tell('', { title: 'Type a question or add a photo first' });
-  hostSend(classCode, [{ t: 'q', question: q.question, bg: q.bg, img: q.bg === 'photo' ? q.img : null, kind: q.kind, sort: q.sort, model: q.model }]); toast('Sent to ' + ((periodOf(classCode) || {}).name || 'the class') + '.');
+  hostSend(classCode, [{ t: 'q', question: q.question, bg: q.bg, img: q.bg === 'photo' ? q.img : null, kind: q.kind, sort: q.sort, model: q.model, tr: q.tr }]); toast('Sent to ' + ((periodOf(classCode) || {}).name || 'the class') + '.');
 };
 window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 
@@ -552,6 +627,10 @@ $('#manage').onclick = e => {
   add('Make a copy of this set', async () => {
     if (dirty && !await ask('The copy is made from what is saved. Unsaved changes to the question you are editing are left out.', { title: 'Copy without the unsaved changes?', ok: 'Make the copy', cancel: 'Stay and keep editing', danger: true })) return;
     const c = copySet(set); dirty = false; persistSets().then(() => (location.href = '/sets?id=' + c.id + (classCode ? '&code=' + classCode : '')));
+  });
+  add('Translate this set with AI…', async () => {
+    if (dirty && !await ask('The prompt is made from what is saved. Unsaved changes to the question you are editing are left out.', { title: 'Translate without the unsaved changes?', ok: 'Continue', cancel: 'Stay and keep editing' })) return;
+    AIB.translateSet(set, () => { saveSet(); const keep = dirty; if (sel >= 0 && set.questions[sel] && !keep) { draft = JSON.parse(JSON.stringify(set.questions[sel])); loadDraft(); } renderAll(); });
   });
   add('Export this set as a file', () => exportSets([set]));
   add('Delete this set', () => deleteSetDialog(set, () => { dirty = false; location.href = backUrl; }), 'danger');

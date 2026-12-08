@@ -9,7 +9,7 @@ const SS = (() => {
   let refocus = null; // after a keyboard move, put focus back where the student expects it (render() rebuilds the page)
   const blocked = () => document.body.classList.contains('frozen') || $('#sstage').matches('.locked .lockable');
   const live = msg => { const l = $('#sortlive'); if (!l) return; l.textContent = ''; setTimeout(() => (l.textContent = msg), 30); };
-  const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const mk = (tag, cls, text) => { const e = document.createElement(tag); if (/^h[34]$/.test(tag)) e.dir = 'auto'; if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
   // the question box floats at the top and grows with the question: keep the sort area just below it
   function layout() { if (active()) $v().style.top = Math.round($('#qbox').getBoundingClientRect().bottom + 10) + 'px'; }
