@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Draw It Out – Gradebook</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/fonts.css">
+<link rel="stylesheet" href="/tokens.css">
+<link rel="stylesheet" href="/ui.css">
+<link rel="stylesheet" href="/tstyle.css">
+<link rel="stylesheet" href="/tests.css">
+<link rel="stylesheet" href="/gradebook.css">
+</head>
+<body>
+<div class="app tpage">
+ <div class="tb">
+  <div class="grp">
+   <a class="b dk" href="/teacher" style="text-decoration:none" title="Back to Today" aria-label="Back to Today"><svg data-i="back"></svg><span class="bl">Today</span></a>
+   <b class="ttl">Gradebook</b>
+  </div>
+  <div class="grp"><a class="b dk" id="totests" href="/tests" style="text-decoration:none">Tests</a></div>
+ </div>
+ <main id="main" class="tmain" aria-live="polite"><p class="empty">Loading…</p></main>
+</div>
+<script src="/icons.js"></script>
+<script src="/common.js"></script>
+<script src="/sortkit.js"></script>
+<script src="/tcommon.js"></script>
+<script src="/gradebook.js"></script>
+</body>
+</html>

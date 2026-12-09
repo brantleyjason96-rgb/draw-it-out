@@ -128,6 +128,8 @@ h1{font-size:var(--fs-4xl);letter-spacing:-.01em}
 .tb .tabs{display:flex;gap:4px;align-self:stretch;margin:0 auto 0 12px}
 .tb .tabs button{border:0;background:none;color:#fff;padding:0 18px;font-weight:600;font-size:var(--fs-md);border-bottom:4px solid transparent;opacity:.8;min-height:44px}
 .tb .tabs button:hover{opacity:1;background:var(--dark2)}
+.tb .tabs .tablink{display:inline-flex;align-items:center;color:#fff;padding:0 18px;font-weight:600;font-size:var(--fs-md);border-bottom:4px solid transparent;opacity:.8;min-height:44px;text-decoration:none}
+.tb .tabs .tablink:hover{opacity:1;background:var(--dark2)}
 .tb .tabs button[aria-selected=true]{opacity:1;border-bottom-color:var(--c-focus-on-dark)}
 @media(max-width:700px){.tb{flex-wrap:wrap;height:auto;padding:8px 12px;gap:6px 12px}.tb .tabs{order:3;width:100%;margin:0;overflow-x:auto}.tb .tabs button{white-space:nowrap}}
 .cls .row1>div:first-child{min-width:0}
@@ -201,6 +203,7 @@ h1{font-size:var(--fs-4xl);letter-spacing:-.01em}
   <button role="tab" data-tab="dash" aria-selected="false">Dashboard</button>
   <button role="tab" data-tab="sets" aria-selected="false">Question sets</button>
   <button role="tab" data-tab="teams" aria-selected="false">Teams</button>
+  <a class="tablink" href="/gradebook">Gradebook</a>
  </nav>
  <div class="grp"><a class="b dk" href="/class?demo=1" style="text-decoration:none">Try the demo</a><a class="b dk" href="/start" style="text-decoration:none">Help</a></div>
 </div>

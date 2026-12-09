@@ -309,6 +309,8 @@ const lessonPut = rec => idbDo((d, ok) => { const tx = d.transaction('lessons', 
 // test results (Tests mode): one record per test, kept in this browser like lesson history
 const testPut = rec => idbDo((d, ok) => { const tx = d.transaction('tests', 'readwrite'); tx.objectStore('tests').put(rec); tx.oncomplete = () => ok(true); tx.onerror = tx.onabort = () => ok(false); });
 const testsAll = () => idbDo((d, ok) => { const r = d.transaction('tests').objectStore('tests').getAll(); r.onsuccess = () => ok(r.result || []); r.onerror = () => ok([]); }).then(x => x || []);
+const testGet = id => idbDo((d, ok) => { const r = d.transaction('tests').objectStore('tests').get(id); r.onsuccess = () => ok(r.result || null); r.onerror = () => ok(null); });
+const testDelete = id => idbDo((d, ok) => { const tx = d.transaction('tests', 'readwrite'); tx.objectStore('tests').delete(id); tx.oncomplete = () => ok(true); tx.onerror = tx.onabort = () => ok(false); });
 const testsDeleteFor = code => idbDo((d, ok) => {
   const tx = d.transaction('tests', 'readwrite'), st = tx.objectStore('tests');
   st.openCursor().onsuccess = e => { const c = e.target.result; if (!c) return; if (c.value.code === code) c.delete(); c.continue(); };
@@ -322,9 +324,10 @@ const cleanTest = r => {
   if (!qs.length) return null;
   const students = (Array.isArray(r.students) ? r.students : []).slice(0, 200).map(x => x && typeof x === 'object' ? ({
     rid: typeof x.rid === 'string' && x.rid.length <= 20 ? x.rid : null, name: s(x.name, 60), per: qs.map((q, i) => n((x.per || [])[i], 1000)), c: qs.map((q, i) => s((x.c || [])[i], 300)),
-    total: n(x.total, 100000) || 0, of: n(x.of, 100000) || 0, done: !!x.done, graded: !!x.graded
+    total: n(x.total, 100000) || 0, of: n(x.of, 100000) || 0, done: !!x.done, graded: !!x.graded, ...(x.edited ? { edited: true } : {})
   }) : null).filter(Boolean);
-  return { id: r.id, code: r.code, className: s(r.className, 40), title: s(r.title, 80) || 'Test', at: r.at, state: r.state === 'ended' ? 'ended' : 'open', released: !!r.released, hasDraw: !!r.hasDraw, qs, students, saved: Number.isFinite(r.saved) ? r.saved : r.at };
+  const entered = {}; if (r.entered && typeof r.entered === 'object') Object.keys(r.entered).slice(0, 200).forEach(k => { if (k.length <= 70 && r.entered[k] === true) entered[k] = true; }); // which scores you have typed into Skyward
+  return { id: r.id, code: r.code, className: s(r.className, 40), title: s(r.title, 80) || 'Test', at: r.at, state: r.state === 'ended' ? 'ended' : 'open', released: !!r.released, hasDraw: !!r.hasDraw, qs, students, entered, saved: Number.isFinite(r.saved) ? r.saved : r.at };
 };
 async function testsMerge(list) { // restore: add results that are not already here
   const have = new Set((await testsAll()).map(r => r.id)); let n = 0;

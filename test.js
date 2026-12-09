@@ -1945,7 +1945,9 @@ await test('tests: the teacher page and the student test strip are served, with 
   const r = await fetch('http://localhost:' + PORT + '/tests'); assert.equal(r.status, 200);
   assert.equal(r.headers.get('x-frame-options'), 'DENY'); const csp = r.headers.get('content-security-policy'); assert.ok(csp && /default-src 'self'/.test(csp));
   const html = await r.text(); assert.ok(/tests\.js/.test(html) && !/ on(click|change|input|submit|load|error)=/i.test(html) && !/<script(?![^>]*\bsrc\s*=)/i.test(html), 'only external scripts, so the CSP needs no exceptions');
-  for (const f of ['/tests.js', '/tests.css', '/teststu.js']) assert.equal((await fetch('http://localhost:' + PORT + f)).status, 200, f);
+  const gb = await fetch('http://localhost:' + PORT + '/gradebook'); assert.equal(gb.status, 200); assert.equal(gb.headers.get('x-frame-options'), 'DENY');
+  const gbh = await gb.text(); assert.ok(/gradebook\.js/.test(gbh) && !/ on(click|change|input|submit|load|error)=/i.test(gbh) && !/<script(?![^>]*\bsrc\s*=)/i.test(gbh));
+  for (const f of ['/tests.js', '/tests.css', '/teststu.js', '/gradebook.js', '/gradebook.css']) assert.equal((await fetch('http://localhost:' + PORT + f)).status, 200, f);
   assert.match(fs.readFileSync('public/index.html', 'utf8'), /teststu\.js/, 'the student page loads the test strip');
 });
 
