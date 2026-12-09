@@ -1822,5 +1822,116 @@ await test('Build with AI: asks for translations only when you pick languages, a
   assert.deepEqual(AIB.clampOpts({ tr: ['es', 'es', 'ar', 'so', 'fr', 'vi'] }).tr, ['es', 'ar', 'so', 'fr'], 'at most 4 at a time');
 });
 
+// ---- Tests mode: self-paced scored tests (see ASSESSMENT_PLAN.md) ----
+const TC = 'TSTS';
+const th = client(); await th.ready; th.send({ t: 'host', code: TC, key: KEY }); await th.wait('state');
+const tproj = client(); await tproj.ready; tproj.send({ t: 'watch', code: TC }); await tproj.wait('state');
+const tjoin = async name => { const c = client(); await c.ready; c.send({ t: 'join', code: TC, name, bw: 800, bh: 500 }); c.joined = await c.wait('joined'); return c; };
+const t1 = await tjoin('Una'), t2 = await tjoin('Vic');
+const TQ_SORT = { ...SORT, pts: 4 }, TQ_PIECES = { ...MODEL(), pts: 3 }, TQ_DRAW = { t: 'q', question: 'Draw the rock cycle', bg: 'blank', pts: 4 };
+const stroke = id => ({ t: 'set', o: { id, k: 'stroke', pen: 'pen', c: '#111111', lw: 3, dash: 'solid', pts: [[10, 10], [40, 40]] } });
+const TSORT = { 1: 'A', 2: 'B', 3: 'C', 4: 'A' }; // 3 of the 4 cards are in the right lane
+
+await test('tests: only a teacher starts one, and an incomplete question stops it', async () => {
+  t1.send({ t: 'tstart', title: 'Sneaky', qs: [TQ_SORT] }); await sleep(80);
+  assert.ok(!t1.last('tstate') && !th.last('tstate'), 'a student cannot start a test');
+  th.send({ t: 'tstart', title: 'Bad', qs: [TQ_SORT, { t: 'q', kind: 'sort', question: 'x', sort: { lanes: [{ id: 'A', name: 'Only' }], cards: [] } }] });
+  const n = await th.wait('note'); assert.match(n.m, /Question 2/); assert.ok(!th.last('tstate'));
+  th.clear(); th.send({ t: 'tstart', title: 'None', qs: [] }); assert.match((await th.wait('note')).m, /at least one/);
+});
+
+await test('tests: a test with only auto-scored questions starts, students get the question and never the key', async () => {
+  t1.clear(); t2.clear(); th.clear(); tproj.clear();
+  th.send({ t: 'tstart', title: 'Rocks quiz', qs: [TQ_SORT, TQ_PIECES], showScores: true });
+  const ts = await th.wait('tstate');
+  assert.equal(ts.test.title, 'Rocks quiz'); assert.deepEqual(ts.test.qs.map(q => [q.kind, q.pts]), [['sort', 4], ['pieces', 3]]); assert.equal(ts.test.hasDraw, false);
+  assert.equal(ts.students.length, 2);
+  const j = await t1.wait('joined');
+  assert.equal(j.undo, true); assert.equal(j.q.kind, 'sort'); assert.equal(j.test.n, 2); assert.equal(j.test.cur, 0); assert.equal(j.test.score, null);
+  assert.ok(!('sk' in j) && j.q.sort.cards.every(c => !('lane' in c)), 'no answer key in the question');
+  const s = JSON.stringify(j); assert.ok(!/"idea"/.test(s) && !/"kx"/.test(s), 'no ideas or answer spots either');
+  assert.deepEqual(j.test.qs, [{ kind: 'sort', pts: 4 }, { kind: 'pieces', pts: 3 }]);
+  await sleep(100); assert.ok(!tproj.last('joined') && !tproj.last('tstate') && !tproj.last('q'), 'nothing about a test reaches the projector');
+});
+
+await test('tests: a second test cannot start while one is open, and live-lesson controls are refused', async () => {
+  th.clear(); th.send({ t: 'tstart', title: 'Again', qs: [TQ_SORT] }); assert.match((await th.wait('note')).m, /already open/);
+  th.clear(); th.send({ ...SORT }); assert.match((await th.wait('note')).m, /test is open/);
+  th.clear(); th.send({ t: 'freeze', on: true }); assert.match((await th.wait('note')).m, /test is open/);
+});
+
+await test('tests: answers are kept per question and come back when the student goes back to it', async () => {
+  t1.send({ t: 'sort', p: TSORT }); await t1.wait('sorted');
+  assert.deepEqual(t1.last('sorted').p, TSORT);
+  t1.clear(); t1.send({ t: 'tgo', i: 1 });
+  const j = await t1.wait('joined'); assert.equal(j.test.cur, 1); assert.ok(j.q.model); assert.deepEqual(j.sort, {});
+  t1.send({ t: 'place', p: { 1: { x: 190, y: 312 }, 2: { x: 700, y: 500 } } }); await sleep(60);
+  t1.clear(); t1.send({ t: 'tgo', i: 0 });
+  const back = await t1.wait('joined'); assert.deepEqual(back.sort, TSORT); assert.equal(back.test.answered.join(), 'true,true');
+  t1.clear(); t1.send({ t: 'tgo', i: 9 }); t1.send({ t: 'tgo', i: -1 }); t1.send({ t: 'tgo', i: 'x' }); await sleep(80); assert.ok(!t1.last('joined'), 'an out-of-range question number does nothing');
+  assert.ok(!tproj.last('sort') && !tproj.last('pl'), 'the projector never sees test answers');
+});
+
+await test('tests: the teacher sees progress, a student sees only their own score on hand-in and never what was wrong', async () => {
+  const ts = await (async () => { th.clear(); th.send({ t: 'tstate' }); return th.wait('tstate'); })();
+  const u = ts.students.find(s => s.name === 'Una'); assert.equal(u.answered, 2); assert.equal(u.done, false); assert.equal(u.total, 4, 'sort 3 of 4 = 3 points, 1 of 3 pieces = 1 point'); assert.equal(u.of, 7);
+  t1.clear(); t1.send({ t: 'tdone' }); const d = await t1.wait('tdone');
+  assert.deepEqual(d.test.score, { pts: 4, of: 7 }); assert.equal(d.test.done, true);
+  const s = JSON.stringify(d); assert.ok(!/"right"|"wrong"|"ok"|"where"/.test(s), 'no per-question result'); assert.deepEqual(d.test.answered, [true, true]);
+  t1.clear(); t1.send({ t: 'sort', p: { 1: 'B' } }); await sleep(80);
+  th.clear(); th.send({ t: 'tstate' }); const after = await th.wait('tstate'); assert.equal(after.students.find(x => x.name === 'Una').total, 4, 'answers are locked after hand-in');
+});
+
+await test('tests: the teacher can reopen a handed-in test', async () => {
+  th.send({ t: 'treopen', id: t1.joined.id }); const j = await t1.wait('joined');
+  assert.equal(j.test.done, false); assert.equal(j.test.score, null);
+  t1.clear(); t1.send({ t: 'tdone' }); assert.deepEqual((await t1.wait('tdone')).test.score, { pts: 4, of: 7 });
+});
+
+await test('tests: ending the test hands everyone in, and an unanswered student scores zero', async () => {
+  t2.clear(); th.clear(); th.send({ t: 'tend' });
+  const d = await t2.wait('tdone'); assert.deepEqual(d.test.score, { pts: 0, of: 7 }); assert.equal(d.test.state, 'ended');
+  const ts = await th.wait('tstate'); assert.equal(ts.test.state, 'ended'); assert.ok(ts.students.every(s => s.done));
+});
+
+await test('tests: closing it sends everyone back to the live lesson and forgets the answers', async () => {
+  t1.clear(); th.clear(); th.send({ t: 'tclose' });
+  const j = await t1.wait('joined'); assert.equal(j.test, null); assert.equal(j.undo, true);
+  assert.equal((await th.wait('tstate')).test, null);
+});
+
+await test('tests: a draw question waits for the teacher, then the score is released', async () => {
+  th.send({ t: 'tstart', title: 'Cycle', qs: [TQ_SORT, TQ_DRAW], showScores: true });
+  t1.clear(); t2.clear(); th.clear();
+  await th.wait('tstate'); await t1.wait('joined');
+  t1.send({ t: 'sort', p: { 1: 'A', 2: 'B', 3: 'C', 4: 'B' } }); await t1.wait('sorted'); // all 4 right
+  t1.clear(); t1.send({ t: 'tgo', i: 1 }); const j = await t1.wait('joined'); assert.equal(j.q.question.includes('rock cycle'), true);
+  t1.send(stroke(1)); await sleep(60);
+  t1.clear(); t1.send({ t: 'tdone' }); const d = await t1.wait('tdone');
+  assert.equal(d.test.score, null); assert.equal(d.test.waiting, true, 'the student is told the teacher is still grading');
+  th.clear(); th.send({ t: 'tget', q: 1 }); const g = await th.wait('tq');
+  assert.equal(g.kind, 'draw'); const it = g.items.find(x => x.name === 'Una'); assert.equal(it.objs.length, 1); assert.equal(it.pts, null); assert.equal(it.done, true);
+  th.clear(); th.send({ t: 'tscore', id: t1.joined.id, q: 1, p: 9 }); await sleep(80); assert.ok(!th.last('tscored'), 'more than the question is worth is refused');
+  th.send({ t: 'tscore', id: t1.joined.id, q: 0, p: 1 }); await sleep(80); assert.ok(!th.last('tscored'), 'an auto-scored question is not hand-scored');
+  th.send({ t: 'tscore', id: t1.joined.id, q: 1, p: 3, c: 'Add the melting step' }); const sc = await th.wait('tscored'); assert.equal(sc.p, 3);
+  await sleep(80); assert.equal(t1.last('tview'), undefined, 'scored but not released: the student still sees nothing');
+  t1.clear(); th.send({ t: 'trelease', on: true });
+  const v = await t1.wait('tview'); assert.deepEqual(v.test.score, { pts: 7, of: 8 }, 'sort 4 + draw 3 out of 8');
+  assert.ok(!JSON.stringify(v).includes('Add the melting step'), 'the teacher comment is not sent to students');
+  t1.clear(); th.send({ t: 'trelease', on: false }); const hid = await t1.wait('tview'); assert.equal(hid.test.score, null);
+});
+
+await test('tests: a student with no drawing score yet is not shown a partial score', async () => {
+  t2.send({ t: 'sort', p: { 1: 'A' } }); await sleep(40);
+  t2.clear(); th.send({ t: 'trelease', on: true }); t2.send({ t: 'tdone' }); const d = await t2.wait('tdone');
+  assert.equal(d.test.score, null, 'Vic’s drawing is not scored yet'); assert.equal(d.test.waiting, true);
+});
+
+await test('tests: a late joiner and a rejoining student land on the test', async () => {
+  const late = await tjoin('Wes'); assert.ok(late.joined.test && late.joined.test.state === 'open' && late.joined.q.kind === 'sort');
+  const again = client(); await again.ready; again.send({ t: 'join', code: TC, id: t1.joined.id, tok: t1.joined.tok, bw: 800, bh: 500, objs: [stroke(5).o], have: true });
+  const j = await again.wait('joined'); assert.equal(j.test.done, true); assert.equal(j.test.cur, 1); assert.equal(j.objs.length, 1, 'the server keeps its own copy of the answer; a rejoining page cannot overwrite it during a test');
+});
+
 console.log(pass + ' passed'); srv.kill();
 

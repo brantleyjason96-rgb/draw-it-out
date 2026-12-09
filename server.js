@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import { randomUUID, createHash } from 'node:crypto';
 import { WebSocketServer } from 'ws';
+import { makeTests } from './testmode.js';
 
 const PORT = process.env.PORT || 3000;
 const PUB = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
@@ -521,6 +522,10 @@ const ipOf = req => {
 };
 const perIp = new Map();
 const newTok = () => randomUUID() + randomUUID();
+// Tests mode (self-paced scored tests): see testmode.js
+const tests = makeTests({ tx, live, toHosts, cleanQuestion, cleanObj, cleanList, cleanPlace, cleanPl, pieceRight, dm, cstr, isNum, joinedMsg, MAX_OBJS, MAX_PTS, randomUUID });
+// teacher messages that only make sense for a live, one-question-at-a-time lesson: refused while a test exists
+const LIVE_ONLY = new Set(['q', 'restore', 'undoq', 'spot', 'timer', 'freeze', 'reveal', 'reopen', 'sres', 'mark']);
 
 const wss = new WebSocketServer({ server, maxPayload: 6e6 });
 wss.on('connection', (ws, req) => {
@@ -565,7 +570,9 @@ wss.on('connection', (ws, req) => {
         role = 'watch';
       }
       room = r; ws.isHost = role === 'host'; r.watchers.add(ws);
-      return tx(ws, stateMsg(r, ws.isHost));
+      tx(ws, stateMsg(r, ws.isHost));
+      if (ws.isHost) tests.hello(r, ws);
+      return;
     }
 
     if (m.t === 'status') { // the teacher's home page asks whether each class is live and how many students are in it
@@ -634,11 +641,11 @@ wss.on('connection', (ws, req) => {
       }
       // the student's own copy is the source of truth, so a server restart or dropped connection loses nothing.
       // A freshly loaded page (have=false) with nothing drawn must not wipe the saved drawing; it gets it sent back instead.
-      if (Array.isArray(m.objs) && (m.objs.length || m.have) && !r.picks.includes(s.id)) s.objs = cleanList(m.objs, dm(s));
+      if (Array.isArray(m.objs) && (m.objs.length || m.have) && !r.picks.includes(s.id) && !r.test) s.objs = cleanList(m.objs, dm(s));
       s.ws = ws; me = s; room = r; role = 'student';
       // `host` tells a page that is rejoining after a refresh whether a teacher is still in this class, so a student
       // whose lesson has ended is sent back to the join steps instead of sitting in a room nobody is running.
-      tx(ws, joinedMsg(r, s));
+      tx(ws, r.test ? tests.joinedFor(r, s) : joinedMsg(r, s));
       pushJoin(r, s);
       return pushScores(r);
     }
@@ -647,6 +654,7 @@ wss.on('connection', (ws, req) => {
 
     if (role === 'student') {
       if (room.students.get(me.id) !== me) return; // removed by Clear class
+      if (tests.studentMsg(room, me, m)) return; // while a test exists, every answer goes to the test
       if (m.t === 'bye') { // the student left on purpose (the Leave button): no ghost card left behind on the teacher screen
         const r = room; release(r, me, 'You left the class. Join again with the code when your teacher says.');
         me = null; room = null; role = null;
@@ -685,6 +693,8 @@ wss.on('connection', (ws, req) => {
       } else if (m.t === 'del') { me.objs = me.objs.filter(x => x.id !== m.oid); toWatchers(room, { t: 'del', id: me.id, oid: m.oid }); }
       else if (m.t === 'all') { me.objs = cleanList(m.objs, dm(me)); toWatchers(room, { t: 'all', id: me.id, objs: me.objs }); } // undo/redo/reorder
     } else if (role === 'host') {
+      if (tests.hostMsg(room, ws, m)) return;
+      if (room.test && LIVE_ONLY.has(m.t)) return tx(ws, { t: 'note', m: 'A test is open. End and close it before starting a live lesson.' });
       if (m.t === 'q') {
         const c = cleanQuestion(m);
         if (!c) return tx(ws, { t: 'note', m: m.kind === 'sort' ? 'That sort question is not complete: it needs 2 lanes, and 2 cards that each belong in a lane.' : 'That question with movable pieces is not complete: it needs 2 pieces, each with a label and an answer spot.' });
@@ -741,6 +751,7 @@ wss.on('connection', (ws, req) => {
       } else if (m.t === 'freeze') { // stop everything so the teacher has the whole class's attention
         setFreeze(room, m.on, m.secs);
       } else if (m.t === 'reset') { // "Clear class": send everyone back to the join screen (teams, class list and scores are kept)
+        tests.close(room);
         room.students.forEach(s => tx(s.ws, { t: 'kicked' }));
         room.undo = null; room.marks = {}; room.students.clear(); room.picks = []; room.spot = null; room.phist = []; room.roster.forEach(e => (e.sid = null));
         setFreeze(room, false); stopTimer(room);
@@ -809,9 +820,10 @@ wss.on('connection', (ws, req) => {
 setInterval(() => {
   wss.clients.forEach(ws => { if (!ws.isAlive) return ws.terminate(); ws.isAlive = false; ws.ping(); });
   rooms.forEach((r, code) => {
+    tests.sweep(r);
     const live = r.watchers.size || [...r.students.values()].some(s => s.ws);
     if (live) r.last = Date.now();
-    else if (Date.now() - r.last > (r.students.size ? ROOM_WITH_STUDENTS_MS : ROOM_EMPTY_MS)) { clearTimeout(r.fz); clearTimeout(r.undoT); clearTimeout(r.tm); rooms.delete(code); }
+    else if (Date.now() - r.last > (r.students.size ? ROOM_WITH_STUDENTS_MS : ROOM_EMPTY_MS)) { clearTimeout(r.fz); clearTimeout(r.undoT); clearTimeout(r.tm); clearTimeout(r.tpt); rooms.delete(code); }
   });
 }, SWEEP_MS);
 
