@@ -30,4 +30,12 @@
 .sp-q{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
 .sp-q .pts{width:84px;min-height:40px;text-align:center}
 .sp-q .cm{grid-column:2 / 4;font-size:var(--fs-sm);color:var(--c-ink-2)}
+.gbt .tcol.wide{min-width:190px}
+.gbt .ln{display:flex;align-items:center;gap:8px;font-variant-numeric:tabular-nums}
+.gbt .ln .lb{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:var(--r-sm);background:var(--c-fill);color:var(--c-ink-2);font:700 var(--fs-xs) var(--body)}
+.gbt .ln~.big{border-top:1px solid var(--line);padding-top:4px;margin-top:2px}
+.twrap .tfield input[type=file],.tcard input[type=file]{max-width:100%;min-height:44px}
+.tcard .gbscroll .ttable td{font-size:var(--fs-sm)}
+.tcard .gbscroll .ttable select{min-height:36px;max-width:240px}
+.tcard #papts{min-height:44px}
 @media(max-width:700px){.gbscroll{max-height:none}.gbt .sn{min-width:120px}}

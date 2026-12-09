@@ -101,7 +101,7 @@ function record() {
   };
 }
 // (the Gradebook keeps which scores you have typed into Skyward on the same record, so a save here keeps them)
-async function saveRecord() { const old = await testGet(T.id), r = record(); if (old && old.entered) r.entered = old.entered; return testPut(r); }
+async function saveRecord() { const old = await testGet(T.id), r = record(); if (old && old.entered) r.entered = old.entered; if (old && old.partA) r.partA = old.partA; return testPut(r); }
 function persist() { clearTimeout(saveT); saveT = setTimeout(() => { if (T) saveRecord(); }, 1200); }
 const flush = () => { clearTimeout(saveT); return T ? saveRecord() : Promise.resolve(true); };
 window.addEventListener('pagehide', () => { if (T) flush(); });

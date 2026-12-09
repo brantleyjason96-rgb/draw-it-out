@@ -1,6 +1,7 @@
-// Gradebook (teacher): every test you have given to an hour, one row per student. Part B (Draw It Out) points only, added to your Part A
-// score by you. You type the totals into Skyward yourself; the Entered tick boxes keep your place. Everything here is read from, and saved to,
-// THIS browser (IndexedDB 'tests'); real names come from your class list and go nowhere else.
+// Gradebook (teacher): every test you have given to an hour, one row per student. Part B is the Draw It Out score. Part A is the Google Forms
+// score, imported from a file and matched to students BY EMAIL, here on this computer. The two are simply added. You type the totals into
+// Skyward yourself; the Entered tick boxes keep your place. Everything is read from, and saved to, THIS browser (IndexedDB 'tests');
+// names and emails come from your class list and go nowhere else.
 const sp = new URLSearchParams(location.search);
 let code = currentCode((sp.get('code') || '').toUpperCase());
 const main = $('#main');
@@ -14,20 +15,29 @@ const num = n => String(Math.round(n * 100) / 100);
 const pct = (a, b) => (b > 0 ? Math.round(100 * a / b) + '%' : '–');
 const KIND = { sort: 'Sort', pieces: 'Place it', draw: 'Draw' };
 const keyOf = s => s.rid || 'n:' + String(s.name).toLowerCase();
-const ready = s => !!s && s.graded && (s.done || !!s.edited); // a total you can type into Skyward
-let recs = [], who = null; // who: a student key while one student's page is open
+const readyB = s => !!s && s.graded && (s.done || !!s.edited); // Part B can be counted
+let recs = [], who = null, imp = null; // who: a student key (one student's page); imp: the Part A import in progress
 
 // ---- what the table needs ----
 function model() {
   const TM = loadTM(code), tests = recs.filter(r => r.code === code).sort((a, b) => a.at - b.at), rows = new Map();
   TM.roster.forEach((e, i) => rows.set(e.rid, { key: e.rid, name: ((e.first || '') + ' ' + (e.last || '')).trim() || e.ini || 'Student', order: i }));
   tests.forEach(t => t.students.forEach(s => { const k = keyOf(s); if (!rows.has(k)) rows.set(k, { key: k, name: s.name || 'Student', order: 1e6 }); })); // seen in a test but not on the list (any more)
-  return { tests, rows: [...rows.values()].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name)) };
+  return { TM, tests, rows: [...rows.values()].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name)) };
 }
 const cellOf = (t, key) => t.students.find(s => keyOf(s) === key);
-const possible = t => t.students.reduce((a, s) => Math.max(a, s.of), 0) || t.qs.reduce((a, q) => a + q.pts, 0);
+const possibleB = t => t.students.reduce((a, s) => Math.max(a, s.of), 0) || t.qs.reduce((a, q) => a + q.pts, 0);
+const possible = t => possibleB(t) + (t.partA ? t.partA.possible : 0);
 const leftOf = s => s.per.filter(p => p == null).length;
 const when = t => new Date(t.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+// Everything about one student in one test: each part, and the total only when BOTH parts are in (a missing part is never counted as zero)
+function calc(t, key) {
+  const s = cellOf(t, key), A = t.partA, a = A ? A.scores[key] : null, aOk = !A || (!!a && a.p != null), bOk = readyB(s);
+  const out = { s, a, hasA: !!A, aOk, bOk, ready: false };
+  if (s && aOk && bOk) { out.ready = true; out.total = (A ? a.p : 0) + s.total; out.of = (A ? A.possible : 0) + s.of; }
+  return out;
+}
+const totalOf = (t, key) => { const c = calc(t, key); return c.ready ? { total: c.total, of: c.of } : null; };
 
 // ---- the screen ----
 function render() {
@@ -35,53 +45,61 @@ function render() {
   $('#totests').href = '/tests?code=' + code;
   const w = h('div', { className: 'gbwrap' });
   const tabs = h('div', { className: 'gbtabs', role: 'group', 'aria-label': 'Class hours' });
-  periods.forEach(p => { const n = recs.filter(r => r.code === p.code).length; tabs.append(h('button', { type: 'button', className: p.code === code ? 'on' : '', textContent: p.name, onclick: () => { code = p.code; store.do_tcode = p.code; who = null; render(); } }, h('small', { textContent: n + (n === 1 ? ' test' : ' tests') }))); });
+  periods.forEach(p => { const n = recs.filter(r => r.code === p.code).length; tabs.append(h('button', { type: 'button', className: p.code === code ? 'on' : '', textContent: p.name, onclick: () => { code = p.code; store.do_tcode = p.code; who = null; imp = null; render(); } }, h('small', { textContent: n + (n === 1 ? ' test' : ' tests') }))); });
   w.append(tabs);
   const M = model();
-  if (who) w.append(studentPage(M, who)); else if (!M.tests.length) w.append(emptyCard()); else w.append(grid(M));
+  if (imp) w.append(importPage(M)); else if (who) w.append(studentPage(M, who)); else if (!M.tests.length) w.append(emptyCard()); else w.append(grid(M));
   main.replaceChildren(w);
   const ns = main.querySelector('.gbscroll'); if (ns) { ns.scrollLeft = sx; ns.scrollTop = sy; }
 }
 const emptyCard = () => h('div', { className: 'tcard' }, h('h2', { textContent: 'No tests for this hour yet' }),
   h('p', { className: 'tnote', textContent: 'When you give a test with the Tests button on the class screen, each student\'s Part B score appears here when the test is graded. Scores are kept in this browser.' }),
   h('div', {}, h('a', { className: 'b pri', href: '/tests?code=' + code, textContent: 'Give a test', style: 'text-decoration:none' })));
+const chip = (txt, cls) => h('span', { className: 'schip' + (cls ? ' ' + cls : ''), textContent: txt });
 
 function grid(M) {
   const wrap = h('div', { style: 'display:flex;flex-direction:column;gap:12px' });
-  const nReady = M.tests.reduce((a, t) => a + t.students.filter(ready).length, 0), nEnt = M.tests.reduce((a, t) => a + t.students.filter(s => ready(s) && t.entered[keyOf(s)]).length, 0);
-  wrap.append(h('div', { className: 'trow sp' }, h('div', { className: 'tnote', textContent: nReady + ' scores ready to type into Skyward · ' + nEnt + ' entered. A score shows only when every question is scored and the student has handed in.' }),
+  let nReady = 0, nEnt = 0; M.tests.forEach(t => M.rows.forEach(r => { if (totalOf(t, r.key)) { nReady++; if (t.entered[r.key]) nEnt++; } }));
+  wrap.append(h('div', { className: 'trow sp' }, h('div', { className: 'tnote', textContent: nReady + ' totals ready to type into Skyward · ' + nEnt + ' entered. A total shows only when every part is in: all questions scored, handed in, and Part A imported if you imported one.' }),
     h('button', { className: 'b', type: 'button', textContent: 'Download this hour (CSV)', onclick: () => downloadGrid(M) })));
   const head = h('tr', {}, h('th', { className: 'sn', textContent: 'Student' }));
   M.tests.forEach(t => {
-    const rd = t.students.filter(ready), en = rd.filter(s => t.entered[keyOf(s)]).length;
-    head.append(h('th', { className: 'tcol' }, h('span', { className: 'tc', textContent: t.title, title: t.title }), h('span', { className: 'ts', textContent: when(t) + ' · Part B · ' + num(possible(t)) + ' pts' }),
+    const rd = M.rows.filter(r => totalOf(t, r.key)), en = rd.filter(r => t.entered[r.key]).length;
+    head.append(h('th', { className: 'tcol' + (t.partA ? ' wide' : '') }, h('span', { className: 'tc', textContent: t.title, title: t.title }),
+      h('span', { className: 'ts', textContent: when(t) + ' · ' + (t.partA ? 'Part A + B · ' : 'Part B · ') + num(possible(t)) + ' pts' }),
       h('span', { className: 'ts', textContent: rd.length + ' ready · ' + en + ' entered' }),
-      h('div', { className: 'tact' }, h('button', { className: 'b sm', type: 'button', textContent: 'Copy scores', title: 'Copies each student\'s points in class-list order, one per line, to paste into a spreadsheet', onclick: () => copyColumn(M, t) }),
+      ...(t.partA ? [h('span', { className: 'ts', textContent: 'Part A: ' + Object.values(t.partA.scores).filter(v => v.p != null).length + ' scores from ' + t.partA.source })] : []),
+      h('div', { className: 'tact' }, h('button', { className: 'b sm', type: 'button', textContent: t.partA ? 'Part A…' : 'Import Part A', title: 'Add the Google Forms score from a file (matched by email, read on this computer)', onclick: () => { imp = newImport(t); render(); scrollTo(0, 0); } }),
+        h('button', { className: 'b sm', type: 'button', textContent: 'Copy totals', title: 'Copies each student\'s total in class-list order, one per line, to paste into a spreadsheet', onclick: () => copyColumn(M, t) }),
         h('button', { className: 'b sm ter danger', type: 'button', textContent: 'Remove', title: 'Delete this test from the Gradebook', onclick: () => removeTest(t) }))));
   });
   head.append(h('th', { className: 'ov', textContent: 'Overall' }));
   const body = h('tbody');
   M.rows.forEach(r => {
     const tr = h('tr', {}, h('td', { className: 'sn' }, h('button', { className: 'nm', type: 'button', textContent: r.name, title: 'Open ' + r.name + '\'s page', onclick: () => { who = r.key; render(); scrollTo(0, 0); } })));
-    let sp = 0, so = 0;
+    let ap = 0, ao = 0;
     M.tests.forEach(t => {
-      const s = cellOf(t, r.key), td = h('td', {});
-      if (!s) td.append(h('span', { className: 'dash', textContent: '–', title: 'Not in this test' }));
-      else if (!s.done && !s.edited) td.append(h('span', { className: 'schip off', textContent: 'Not handed in' }));
-      else if (!s.graded) td.append(h('span', { className: 'schip warn', textContent: 'Grading: ' + leftOf(s) + ' left' }));
+      const c = calc(t, r.key), td = h('td', {});
+      if (!c.s && !c.hasA) td.append(h('span', { className: 'dash', textContent: '–', title: 'Not in this test' }));
       else {
-        sp += s.total; so += s.of;
-        const k = keyOf(s), on = !!t.entered[k]; td.classList.toggle('entd', on);
-        const cb = h('input', { type: 'checkbox', checked: on, id: 'e' + t.id + k, 'aria-label': 'Entered in Skyward: ' + r.name + ', ' + t.title, onchange: e => { if (e.target.checked) t.entered[k] = true; else delete t.entered[k]; testPut(t); render(); } });
-        td.append(h('div', { className: 'cell' }, h('span', { className: 'big' }, num(s.total) + ' / ' + num(s.of), h('small', { textContent: pct(s.total, s.of) })), h('label', { className: 'ent', htmlFor: cb.id }, cb, 'Entered')));
+        const parts = h('div', { className: 'cell' });
+        if (c.hasA) parts.append(h('div', { className: 'ln' }, h('span', { className: 'lb', textContent: 'A' }), c.aOk ? h('span', { textContent: num(c.a.p) + ' / ' + num(t.partA.possible) }) : chip(c.a && c.a.s === 'Not done' ? 'Part A not done' : 'Missing Part A', 'warn')));
+        if (c.hasA || !c.bOk) parts.append(h('div', { className: 'ln' }, ...(c.hasA ? [h('span', { className: 'lb', textContent: 'B' })] : []), c.bOk ? h('span', { textContent: num(c.s.total) + ' / ' + num(c.s.of) }) : !c.s ? chip('No Part B', 'off') : !c.s.done && !c.s.edited ? chip('Not handed in', 'off') : chip('Grading: ' + leftOf(c.s) + ' left', 'warn')));
+        if (c.ready) {
+          ap += c.total; ao += c.of;
+          const k = r.key, on = !!t.entered[k]; td.classList.toggle('entd', on);
+          const cb = h('input', { type: 'checkbox', checked: on, id: 'e' + t.id + k, 'aria-label': 'Entered in Skyward: ' + r.name + ', ' + t.title, onchange: e => { if (e.target.checked) t.entered[k] = true; else delete t.entered[k]; testPut(t); render(); } });
+          parts.append(h('span', { className: 'big' }, (c.hasA ? 'Total ' : '') + num(c.total) + ' / ' + num(c.of), h('small', { textContent: pct(c.total, c.of) })), h('label', { className: 'ent', htmlFor: cb.id }, cb, 'Entered'));
+        }
+        td.append(parts);
       }
       tr.append(td);
     });
-    tr.append(h('td', { className: 'ov', textContent: so ? num(sp) + ' / ' + num(so) + ' · ' + pct(sp, so) : '–' }));
+    tr.append(h('td', { className: 'ov', textContent: ao ? num(ap) + ' / ' + num(ao) + ' · ' + pct(ap, ao) : '–' }));
     body.append(tr);
   });
   const foot = h('tr', {}, h('td', { className: 'sn', textContent: 'Class average' }));
-  M.tests.forEach(t => { const rd = t.students.filter(ready); foot.append(h('td', { textContent: rd.length ? num(rd.reduce((a, s) => a + s.total, 0) / rd.length) + ' / ' + num(possible(t)) + ' · ' + pct(rd.reduce((a, s) => a + s.total, 0) / rd.length, possible(t)) : '–', title: rd.length + ' finished scores' })); });
+  M.tests.forEach(t => { const rd = M.rows.map(r => totalOf(t, r.key)).filter(Boolean), avg = rd.length ? rd.reduce((a, x) => a + x.total, 0) / rd.length : 0; foot.append(h('td', { textContent: rd.length ? num(avg) + ' / ' + num(possible(t)) + ' · ' + pct(avg, possible(t)) : '–', title: rd.length + ' finished totals' })); });
   foot.append(h('td', { className: 'ov' }));
   wrap.append(h('div', { className: 'gbscroll' }, h('table', { className: 'gbt' }, h('thead', {}, head), body, h('tfoot', {}, foot))));
   return wrap;
@@ -94,19 +112,25 @@ function studentPage(M, key) {
   box.append(h('div', { className: 'thead' }, h('h2', { textContent: row.name }), h('button', { className: 'b', type: 'button', textContent: 'Back to the hour', onclick: () => { who = null; render(); } })));
   const sum = h('div', { className: 'tnote' }); box.append(sum);
   let any = false;
-  const upd = () => { let a = 0, b = 0; M.tests.forEach(t => { const s = cellOf(t, key); if (ready(s)) { a += s.total; b += s.of; } }); sum.textContent = b ? 'All finished tests together: ' + num(a) + ' of ' + num(b) + ' points (' + pct(a, b) + ').' : 'No finished scores yet.'; };
+  const upd = () => { let a = 0, b = 0; M.tests.forEach(t => { const x = totalOf(t, key); if (x) { a += x.total; b += x.of; } }); sum.textContent = b ? 'All finished tests together: ' + num(a) + ' of ' + num(b) + ' points (' + pct(a, b) + ').' : 'No finished totals yet.'; };
   M.tests.slice().reverse().forEach(t => {
-    const s = cellOf(t, key); if (!s) return; any = true;
+    const s = cellOf(t, key), a = t.partA && t.partA.scores[key]; if (!s && !a) return; any = true;
     const card = h('div', { className: 'tcard' }), tot = h('span', { className: 'big' });
-    const paint = () => { tot.textContent = (ready(s) ? num(s.total) + ' / ' + num(s.of) : !s.done && !s.edited ? 'Not handed in' : 'Grading: ' + leftOf(s) + ' left'); };
-    paint(); card.append(h('div', { className: 'trow sp' }, h('div', {}, h('b', { textContent: t.title }), h('div', { className: 'tnote', style: 'padding:0;background:none', textContent: when(t) + ' · Part B' })), tot));
-    t.qs.forEach((q, i) => {
+    const paint = () => { const c = calc(t, key); tot.textContent = c.ready ? num(c.total) + ' / ' + num(c.of) : !c.aOk ? 'Missing Part A' : !s ? 'No Part B' : !s.done && !s.edited ? 'Not handed in' : 'Grading: ' + leftOf(s) + ' left'; };
+    paint(); card.append(h('div', { className: 'trow sp' }, h('div', {}, h('b', { textContent: t.title }), h('div', { className: 'tnote', style: 'padding:0;background:none', textContent: when(t) + (t.partA ? ' · Part A + Part B' : ' · Part B') })), tot));
+    const stale = () => { delete t.entered[key]; }; // the number you typed into Skyward has changed
+    if (t.partA) {
+      const inp = h('input', { className: 'inp pts', type: 'number', min: 0, step: 0.5, value: a && a.p != null ? a.p : '', 'aria-label': 'Part A points in ' + t.title });
+      inp.onchange = () => { const v = inp.value === '' ? null : Math.max(0, Math.round(+inp.value * 2) / 2); const ok = Number.isFinite(v); t.partA.scores[key] = { p: ok ? v : null, s: (a && a.s) || '' }; inp.value = ok ? v : ''; stale(); testPut(t); paint(); upd(); };
+      card.append(h('div', { className: 'sp-q' }, h('span', { className: 'kchip auto', textContent: 'Part A' }), h('span', { textContent: 'Google Forms (' + t.partA.source + ')' + (a && a.s === 'Not done' ? ' · marked not done' : '') }), h('label', { className: 'trow', style: 'gap:6px' }, inp, ' / ' + num(t.partA.possible))));
+    }
+    if (s) t.qs.forEach((q, i) => {
       const inp = h('input', { className: 'inp pts', type: 'number', min: 0, max: q.pts, step: 0.5, value: s.per[i] == null ? '' : s.per[i], 'aria-label': 'Points for question ' + (i + 1) + ' in ' + t.title });
       inp.onchange = () => {
         const v = inp.value === '' ? null : Math.min(q.pts, Math.max(0, Math.round(+inp.value * 2) / 2));
         s.per[i] = Number.isFinite(v) ? v : null; inp.value = s.per[i] == null ? '' : s.per[i];
-        s.total = s.per.reduce((a, p) => a + (p || 0), 0); s.graded = s.per.every(p => p != null); s.edited = true; // an edit here is yours: the record keeps the new points
-        testPut(t); paint(); upd();
+        s.total = s.per.reduce((x, p) => x + (p || 0), 0); s.graded = s.per.every(p => p != null); s.edited = true; // an edit here is yours: the record keeps the new points
+        stale(); testPut(t); paint(); upd();
       };
       card.append(h('div', { className: 'sp-q' }, h('span', { className: 'kchip ' + (q.kind === 'draw' ? 'draw' : 'auto'), textContent: 'Q' + (i + 1) + ' ' + KIND[q.kind] }), h('span', { textContent: q.text || '(no words)' }), h('label', { className: 'trow', style: 'gap:6px' }, inp, ' / ' + num(q.pts)),
         ...(s.c[i] ? [h('div', { className: 'cm', textContent: 'Your comment: ' + s.c[i] })] : [])));
@@ -114,32 +138,158 @@ function studentPage(M, key) {
     box.append(card);
   });
   if (!any) box.append(h('p', { className: 'empty', textContent: 'This student is not in any test yet.' }));
-  box.append(h('p', { className: 'tnote', textContent: 'You can change a question\'s points here (for example after a conference). Totals update everywhere. Drawings are not kept after a test is closed.' }));
+  box.append(h('p', { className: 'tnote', textContent: 'You can change points here (for example after a conference). Totals update everywhere, and the Entered tick for that test is cleared so you re-enter it. Drawings are not kept after a test is closed.' }));
   upd(); return box;
+}
+
+// ---- Part A import ----
+// A Google Forms results file has Email Address + Score ("8 / 10"). A Google Classroom grades file has Email Address + Grade + Assignment State
+// (its Grade column is empty until the Form's scores have been imported into Classroom). Rows are matched to students by email.
+function csvRows(text) {
+  const rows = []; let row = [], cur = '', q = false; text = String(text).replace(/^﻿/, '');
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(cur); cur = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cur); rows.push(row); row = []; cur = ''; }
+    else cur += c;
+  }
+  row.push(cur); rows.push(row);
+  return rows.map(r => r.map(x => x.trim())).filter(r => r.some(x => x));
+}
+// one score cell: "8 / 10", "85%", "8" or something that is not a score at all ("Done")
+function parseScore(raw) {
+  const t = String(raw == null ? '' : raw).trim(); if (!t) return null;
+  let m = t.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/); if (m) return { p: +m[1], of: +m[2] };
+  m = t.match(/^(\d+(?:\.\d+)?)\s*%$/); if (m) return { pct: +m[1] };
+  m = t.match(/^\d+(?:\.\d+)?$/); if (m) return { p: +t };
+  return null;
+}
+const letters = s => String(s || '').toLowerCase().replace(/[^a-z]/g, '');
+// School emails look like: two digits, part of the last name, the first initial. A guess for one student, always shown for you to check.
+function suggest(email, cands) {
+  const rest = email.split('@')[0].toLowerCase().replace(/^\d+/, ''); if (rest.length < 3) return null;
+  const nm = rest.slice(0, -1), fi = rest.slice(-1), hit = cands.filter(e => letters(e.last).startsWith(nm) && letters(e.first).startsWith(fi));
+  return hit.length === 1 ? hit[0] : null;
+}
+const newImport = t => ({ t, file: '', list: null, emailCol: -1, scoreCol: -1, stateCol: -1, timeCol: -1, possible: '', msg: '', remember: true, pick: {} });
+function readImport(text) {
+  const rows = csvRows(text); imp.msg = ''; imp.list = null; imp.pick = {};
+  if (rows.length < 2) { imp.msg = 'That file has no rows. Choose the Google Forms results file or the Classroom grades file (a CSV).'; return render(); }
+  const head = rows[0].map(x => x.toLowerCase()), find = re => head.findIndex(x => re.test(x));
+  imp.cols = rows[0]; imp.data = rows.slice(1);
+  imp.emailCol = find(/e-?mail/); imp.stateCol = find(/assignment state|^state$|status/); imp.timeCol = find(/timestamp|submitted|turned in/);
+  // the score column: a "Grade" or "Score" column that actually has something in it
+  const cand = head.map((x, i) => (/^(grade|score|points|total score)/.test(x) ? i : -1)).filter(i => i >= 0), filled = cand.filter(i => imp.data.some(r => parseScore(r[i])));
+  imp.scoreCol = filled.length ? filled[0] : (cand.length ? cand[0] : -1);
+  imp.noScores = !filled.length;
+  const ofs = {}; imp.data.forEach(r => { const s = imp.scoreCol >= 0 ? parseScore(r[imp.scoreCol]) : null; if (s && s.of) ofs[s.of] = (ofs[s.of] || 0) + 1; });
+  const best = Object.keys(ofs).sort((a, b) => ofs[b] - ofs[a])[0]; imp.possible = best ? best : (imp.t.partA ? String(imp.t.partA.possible) : '');
+  imp.source = imp.scoreCol >= 0 && /^score/.test(head[imp.scoreCol]) ? 'Forms' : 'Classroom';
+  mapRows(); render();
+}
+// each distinct email once (the latest, if a student sent the Form twice), matched to the class list
+function mapRows() {
+  const M = model(), roster = M.TM.roster, byEmail = new Map(roster.filter(e => e.email).map(e => [e.email, e]));
+  const free = roster.filter(e => !e.email), latest = new Map(); let dups = 0;
+  imp.data.forEach(r => {
+    const em = cleanEmail(r[imp.emailCol]); if (!em) return;
+    const prev = latest.get(em); if (prev) { dups++; if (imp.timeCol >= 0 && String(prev[imp.timeCol]) > String(r[imp.timeCol])) return; }
+    latest.set(em, r);
+  });
+  imp.dups = dups; imp.list = [...latest.entries()].map(([em, r]) => {
+    const raw = imp.scoreCol >= 0 ? r[imp.scoreCol] : '', sc = parseScore(raw), st = imp.stateCol >= 0 ? r[imp.stateCol] : '';
+    const m = byEmail.get(em) || null, sug = m ? null : suggest(em, free);
+    if (!(em in imp.pick)) imp.pick[em] = m ? m.rid : sug ? sug.rid : '';
+    return { em, raw, sc, st: /not done|missing/i.test(st) ? 'Not done' : /done|turned in|returned/i.test(st) ? 'Done' : '', how: m ? 'matched' : sug ? 'suggested' : 'none' };
+  });
+  imp.badEmails = imp.data.filter(r => !cleanEmail(r[imp.emailCol])).length;
+}
+function importPage(M) {
+  const t = imp.t, box = h('div', { className: 'twrap' });
+  box.append(h('div', { className: 'thead' }, h('div', {}, h('h2', { textContent: 'Part A for ' + t.title }), h('div', { className: 'tnote', style: 'padding:0;background:none', textContent: 'Part B is ' + num(possibleB(t)) + ' points. Part A is added to it.' })),
+    h('button', { className: 'b', type: 'button', textContent: 'Cancel', onclick: () => { imp = null; render(); } })));
+  box.append(h('div', { className: 'tnote', textContent: 'Choose the results file from your Google Form (Responses, then Download responses as .csv) or the grades file from Google Classroom. The file is read on this computer and matched to your class list by email. Nothing is uploaded.' }));
+  const file = h('input', { type: 'file', accept: '.csv,text/csv', id: 'pafile', 'aria-label': 'Part A results file' });
+  file.onchange = async e => { const f = e.target.files[0]; if (!f) return; imp.file = f.name; readImport(await f.text()); };
+  box.append(h('div', { className: 'tcard' }, h('label', { htmlFor: 'pafile', className: 'lb', textContent: 'Results file (CSV)' }), file, ...(imp.msg ? [h('div', { className: 'tnote bad', textContent: imp.msg })] : [])));
+  if (!imp.list) return box;
+  const card = h('div', { className: 'tcard' }); box.append(card);
+  if (imp.emailCol < 0) { card.append(h('div', { className: 'tnote bad', textContent: 'There is no email column in that file, so students cannot be matched. In Google Forms, turn on "Collect email addresses" (Settings, Responses) for the next test. For this one, choose the Classroom grades file instead, or type Part A on each student\'s page.' })); return box; }
+  if (imp.noScores) { card.append(h('div', { className: 'tnote bad', textContent: 'That file has no scores in it (the ' + (imp.scoreCol >= 0 ? '"' + imp.cols[imp.scoreCol] + '"' : 'Grade') + ' column is empty). Google Classroom only fills Grade after the Form\'s scores are imported into the assignment. Use the Form\'s own responses file (it has a Score column), or import the grades into Classroom first.' })); return box; }
+  const matched = imp.list.filter(x => imp.pick[x.em]);
+  card.append(h('p', { textContent: 'Found ' + imp.list.length + ' students in "' + imp.file + '" (email: ' + imp.cols[imp.emailCol] + ', score: ' + imp.cols[imp.scoreCol] + '). ' + matched.length + ' are matched to your class list.' + (imp.dups ? ' ' + imp.dups + (imp.dups === 1 ? ' student sent it twice; the latest is used.' : ' repeats; the latest of each student is used.') : '') + (imp.badEmails ? ' ' + imp.badEmails + (imp.badEmails === 1 ? ' row has' : ' rows have') + ' no valid email and ' + (imp.badEmails === 1 ? 'is' : 'are') + ' skipped.' : '') }));
+  const pts = h('input', { className: 'inp', type: 'number', min: 1, max: 1000, step: 0.5, value: imp.possible, id: 'papts', style: 'max-width:140px', oninput: e => { imp.possible = e.target.value; refreshBtn(); } });
+  card.append(h('div', { className: 'tfield' }, h('label', { htmlFor: 'papts', textContent: 'Points possible on Part A' }), pts, h('span', { className: 'ts', textContent: 'Filled in from the file when it says "8 / 10". Percent scores are turned into points with this number.' })));
+  const roster = M.TM.roster, tb = h('tbody'), nameOf = e => ((e.first || '') + ' ' + (e.last || '')).trim() || e.ini || 'Student';
+  imp.list.forEach(x => {
+    const sel = h('select', { className: 'inp', 'aria-label': 'Student for ' + x.em });
+    sel.append(h('option', { value: '', textContent: '— skip this row —' })); roster.forEach(e => sel.append(h('option', { value: e.rid, textContent: nameOf(e), selected: imp.pick[x.em] === e.rid })));
+    sel.onchange = () => { imp.pick[x.em] = sel.value; refreshBtn(); };
+    const scoreTxt = x.sc ? (x.sc.p != null ? num(x.sc.p) + (x.sc.of ? ' / ' + num(x.sc.of) : '') : x.sc.pct + '%') : (x.st || x.raw || 'No score');
+    tb.append(h('tr', {}, h('td', { textContent: x.em }), h('td', { className: 'n' + (x.sc ? '' : ' miss'), textContent: scoreTxt }), h('td', {}, sel), h('td', {}, x.how === 'matched' ? chip('Matched', 'good') : x.how === 'suggested' ? chip('Check', 'warn') : chip('No match', 'off'))));
+  });
+  card.append(h('div', { className: 'gbscroll', style: 'max-height:420px' }, h('table', { className: 'ttable' }, h('thead', {}, h('tr', {}, h('th', { textContent: 'Email in the file' }), h('th', { className: 'n', textContent: 'Part A' }), h('th', { textContent: 'Student on your class list' }), h('th', { textContent: '' }))), tb)));
+  if (imp.list.some(x => x.how === 'suggested')) card.append(h('div', { className: 'tnote warn', textContent: '"Check" rows are guesses from the email (two digits, part of the last name, the first initial). Look at each before you import.' }));
+  const none = h('div', { id: 'pamiss' }); card.append(none);
+  const rem = h('input', { type: 'checkbox', id: 'parem', checked: imp.remember, onchange: e => (imp.remember = e.target.checked) });
+  card.append(h('label', { className: 'trow', htmlFor: 'parem', style: 'gap:8px' }, rem, 'Remember these emails on my class list (this computer only), so next time students match by themselves.'));
+  const sum = h('span', { className: 'tnote' }), go = h('button', { className: 'b pri big', type: 'button', textContent: 'Import Part A', onclick: doImport });
+  card.append(h('div', { className: 'trow sp' }, sum, go));
+  function refreshBtn() {
+    const m = imp.list.filter(x => imp.pick[x.em]), p = +imp.possible, seen = {}; let twice = 0;
+    m.forEach(x => { seen[imp.pick[x.em]] = (seen[imp.pick[x.em]] || 0) + 1; if (seen[imp.pick[x.em]] === 2) twice++; });
+    const lf = roster.filter(e => !m.some(x => imp.pick[x.em] === e.rid));
+    none.replaceChildren(...(lf.length ? [h('div', { className: 'tnote', textContent: lf.length + ' on your class list are not in the file, so their Part A stays blank: ' + lf.slice(0, 12).map(nameOf).join(', ') + (lf.length > 12 ? '…' : '') })] : []));
+    const over = p > 0 ? m.filter(x => x.sc && (x.sc.p != null ? x.sc.p : x.sc.pct * p / 100) > p).length : 0;
+    sum.textContent = m.length + ' will be imported' + (twice ? ' · ' + twice + ' students are picked for two rows (the later row is used)' : '') + (over ? ' · ' + over + ' score(s) are higher than the points possible' : '') + (p > 0 ? '' : ' · enter the points possible');
+    go.disabled = !m.length || !(p > 0);
+  }
+  refreshBtn(); return box;
+}
+async function doImport() {
+  const t = imp.t, M = model(), p = +imp.possible; if (!(p > 0)) return;
+  const scores = {}, roster = M.TM.roster; let n = 0;
+  imp.list.forEach(x => {
+    const rid = imp.pick[x.em]; if (!rid) return;
+    let pts = null; if (x.sc) pts = x.sc.p != null ? x.sc.p : Math.round(x.sc.pct * p / 100 * 2) / 2; // a percent becomes points out of Part A's total
+    scores[rid] = { p: pts, s: x.st }; n++;
+  });
+  if (t.partA || Object.keys(t.entered).length) { if (!await ask('Part A changes every total for this test, so the Entered ticks for it will be cleared. Your Part B points are not touched.', { title: 'Import Part A for ' + t.title + '?', ok: 'Import', cancel: 'Cancel' })) return; }
+  if (imp.remember) { imp.list.forEach(x => { const rid = imp.pick[x.em], e = rid && roster.find(y => y.rid === rid); if (e && e.email !== x.em) e.email = x.em; }); saveTM(code, M.TM); }
+  t.partA = { possible: p, source: imp.source, at: Date.now(), scores }; t.entered = {};
+  await testPut(t); imp = null; render(); toast('Part A imported for ' + n + ' students. Totals are Part A plus Part B.');
 }
 
 // ---- actions ----
 function copyColumn(M, t) {
-  const lines = M.rows.map(r => { const s = cellOf(t, r.key); return ready(s) ? num(s.total) : ''; });
-  const done = () => toast('Copied ' + lines.filter(Boolean).length + ' scores in class-list order. Blank lines are students who are not ready.');
+  const lines = M.rows.map(r => { const x = totalOf(t, r.key); return x ? num(x.total) : ''; });
+  const done = () => toast('Copied ' + lines.filter(Boolean).length + ' totals in class-list order. Blank lines are students who are not ready.');
   if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(lines.join('\n')).then(done, () => toast('Could not copy. Use Download this hour (CSV) instead.'));
   else toast('Could not copy. Use Download this hour (CSV) instead.');
 }
 async function removeTest(t) {
-  if (!await ask('"' + t.title + '" and every score in it will be deleted from this browser. A CSV you saved earlier is not affected.', { title: 'Remove this test?', ok: 'Remove', cancel: 'Keep', danger: true })) return;
+  if (!await ask('"' + t.title + '" and every score in it, Part A included, will be deleted from this browser. A CSV you saved earlier is not affected.', { title: 'Remove this test?', ok: 'Remove', cancel: 'Keep', danger: true })) return;
   await testDelete(t.id); recs = recs.filter(r => r.id !== t.id); render();
 }
 function downloadGrid(M) {
-  const per = periodOf(code), out = [['Draw It Out: gradebook (Part B points)'], ['Class', per ? per.name + ' (' + code + ')' : code], ['Saved', new Date().toISOString().slice(0, 10)], [],
-    ['Student', ...M.tests.map(t => t.title + ' (' + when(t) + ', ' + num(possible(t)) + ' pts)'), 'Overall points', 'Overall possible', 'Overall percent']];
+  const per = periodOf(code), head = ['Student'];
+  M.tests.forEach(t => { const lab = t.title + ' (' + when(t) + ')'; if (t.partA) head.push(lab + ' Part A /' + num(t.partA.possible), lab + ' Part B /' + num(possibleB(t)), lab + ' Total /' + num(possible(t))); else head.push(lab + ' Part B /' + num(possibleB(t))); });
+  const out = [['Draw It Out: gradebook'], ['Class', per ? per.name + ' (' + code + ')' : code], ['Saved', new Date().toISOString().slice(0, 10)], [], [...head, 'Overall points', 'Overall possible', 'Overall percent']];
   M.rows.forEach(r => {
-    let a = 0, b = 0;
-    const cells = M.tests.map(t => { const s = cellOf(t, r.key); if (!ready(s)) return !s ? '' : !s.done && !s.edited ? 'Not handed in' : 'Grading'; a += s.total; b += s.of; return num(s.total); });
+    let a = 0, b = 0; const cells = [];
+    M.tests.forEach(t => {
+      const c = calc(t, r.key), A = c.hasA ? (c.aOk ? num(c.a.p) : c.a && c.a.s === 'Not done' ? 'Not done' : 'Missing') : null;
+      const B = c.bOk ? num(c.s.total) : !c.s ? '' : !c.s.done && !c.s.edited ? 'Not handed in' : 'Grading';
+      if (c.hasA) cells.push(A, B, c.ready ? num(c.total) : ''); else cells.push(B);
+      if (c.ready) { a += c.total; b += c.of; }
+    });
     out.push([r.name, ...cells, b ? num(a) : '', b ? num(b) : '', b ? pct(a, b) : '']);
   });
   h('a', { href: URL.createObjectURL(new Blob([SK.csv(out)], { type: 'text/csv' })), download: 'draw-it-out-gradebook-' + code + '-' + new Date().toISOString().slice(0, 10) + '.csv' }).click();
 }
 
 const reload = () => testsAll().then(r => { recs = r; recs.forEach(t => { if (!t.entered) t.entered = {}; }); render(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !document.querySelector('.sp-q input:focus')) reload(); }); // coming back from the Tests page picks up new scores
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !imp && !document.querySelector('.sp-q input:focus')) reload(); }); // coming back from the Tests page picks up new scores
 reload();

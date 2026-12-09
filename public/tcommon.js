@@ -129,10 +129,12 @@ const newTeam = (list, name) => {
   const i = list.length, p = PRE[i % PRE.length];
   return { id: uid4(), name: Array.from(name || p[0] + (i >= PRE.length ? ' ' + (Math.floor(i / PRE.length) + 1) : '')).slice(0, 20).join(''), color: p[2], emoji: p[1] };
 };
+// a student's school email is kept on their class-list entry in this browser only (it matches Part A scores). pubRoster() leaves it out, so it never reaches the server.
+const cleanEmail = v => { const e = String(v == null ? '' : v).trim().toLowerCase(); return e.length <= 100 && /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(e) ? e : ''; };
 const cleanTM = t => {
   const str = (v, n) => Array.from(String(v == null ? '' : v)).slice(0, n).join(''), ids = new Set();
   const teams = (Array.isArray(t.teams) ? t.teams : []).slice(0, 12).filter(x => x && /^[a-z0-9]{1,8}$/.test(x.id)).map(x => (ids.add(x.id), { id: x.id, name: str(x.name, 20) || 'Team', color: /^#[0-9a-fA-F]{6}$/.test(x.color) ? x.color : '#2563eb', emoji: str(x.emoji, 8) }));
-  const roster = (Array.isArray(t.roster) ? t.roster : []).slice(0, 100).filter(x => x && /^[a-z0-9]{4,12}$/.test(x.rid)).map(x => ({ rid: x.rid, first: str(x.first, 40), last: str(x.last, 40), ini: str(x.ini, 6), team: ids.has(x.team) ? x.team : null }));
+  const roster = (Array.isArray(t.roster) ? t.roster : []).slice(0, 100).filter(x => x && /^[a-z0-9]{4,12}$/.test(x.rid)).map(x => ({ rid: x.rid, first: str(x.first, 40), last: str(x.last, 40), ini: str(x.ini, 6), team: ids.has(x.team) ? x.team : null, ...(cleanEmail(x.email) ? { email: cleanEmail(x.email) } : {}) }));
   const scores = {}; teams.forEach(x => (scores[x.id] = Number.isInteger(t.scores && t.scores[x.id]) ? Math.max(0, Math.min(9999, t.scores[x.id])) : 0));
   return { teams, roster, cap: !!t.cap, scores, mpts: cleanMp(t.mpts) };
 };
@@ -326,8 +328,14 @@ const cleanTest = r => {
     rid: typeof x.rid === 'string' && x.rid.length <= 20 ? x.rid : null, name: s(x.name, 60), per: qs.map((q, i) => n((x.per || [])[i], 1000)), c: qs.map((q, i) => s((x.c || [])[i], 300)),
     total: n(x.total, 100000) || 0, of: n(x.of, 100000) || 0, done: !!x.done, graded: !!x.graded, ...(x.edited ? { edited: true } : {})
   }) : null).filter(Boolean);
+  // Part A (the Google Forms / Classroom score), matched to students by email on this computer: { possible, source, at, scores: { studentKey: { p: points or null, s: 'Done' / 'Not done' / '' } } }
+  let partA = null;
+  if (r.partA && typeof r.partA === 'object' && Number.isFinite(r.partA.possible) && r.partA.possible > 0 && r.partA.possible <= 1000 && r.partA.scores && typeof r.partA.scores === 'object') {
+    const sc = {}; Object.keys(r.partA.scores).slice(0, 200).forEach(k => { const v = r.partA.scores[k]; if (k.length <= 70 && v && typeof v === 'object') sc[k] = { p: n(v.p, 1000), s: ['Done', 'Not done'].includes(v.s) ? v.s : '' }; });
+    partA = { possible: r.partA.possible, source: r.partA.source === 'Classroom' ? 'Classroom' : 'Forms', at: Number.isFinite(r.partA.at) ? r.partA.at : r.at, scores: sc };
+  }
   const entered = {}; if (r.entered && typeof r.entered === 'object') Object.keys(r.entered).slice(0, 200).forEach(k => { if (k.length <= 70 && r.entered[k] === true) entered[k] = true; }); // which scores you have typed into Skyward
-  return { id: r.id, code: r.code, className: s(r.className, 40), title: s(r.title, 80) || 'Test', at: r.at, state: r.state === 'ended' ? 'ended' : 'open', released: !!r.released, hasDraw: !!r.hasDraw, qs, students, entered, saved: Number.isFinite(r.saved) ? r.saved : r.at };
+  return { id: r.id, code: r.code, className: s(r.className, 40), title: s(r.title, 80) || 'Test', at: r.at, state: r.state === 'ended' ? 'ended' : 'open', released: !!r.released, hasDraw: !!r.hasDraw, qs, students, entered, ...(partA ? { partA } : {}), saved: Number.isFinite(r.saved) ? r.saved : r.at };
 };
 async function testsMerge(list) { // restore: add results that are not already here
   const have = new Set((await testsAll()).map(r => r.id)); let n = 0;

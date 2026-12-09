@@ -1093,14 +1093,18 @@ function parseCSV(text) {
   return rows.map(r => r.map(x => x.trim())).filter(r => r.some(x => x));
 }
 function readList(text) {
-  let rows = parseCSV(text); if (rows.length && /^(first|student|name)/i.test(rows[0][0])) rows = rows.slice(1); // skip a header row
+  let rows = parseCSV(text), lastFirst = false;
+  if (rows.length && /^(first|last|student|name)/i.test(rows[0][0])) { lastFirst = /^last/i.test(rows[0][0]) && /^first/i.test(rows[0][1] || ''); rows = rows.slice(1); } // skip a header row ("Last Name, First Name" is read the right way round)
   let n = 0;
   rows.slice(0, 100 - TM.roster.length).forEach(r => {
+    const ei = r.findIndex(x => cleanEmail(x)), email = ei >= 0 ? cleanEmail(r[ei]) : ''; // a school email column is kept here on this computer, to match Part A scores later
+    if (ei >= 0) r = r.filter((x, i) => i !== ei);
+    if (lastFirst && r.length > 1) r = [r[1], r[0], ...r.slice(2)];
     const nm = (r.length === 1 ? r[0] : r[0] + ' ' + (r[1] || '')).replace(/\s+/g, ' ').trim(); if (!nm) return;
     let team = null;
     if (r[2]) { team = TM.teams.find(t => t.name.toLowerCase() === r[2].toLowerCase()); if (!team && TM.teams.length < 12) { team = newTeam(TM.teams, r[2]); TM.teams.push(team); } team = team ? team.id : null; }
     const p = nm.split(' ');
-    TM.roster.push({ rid: rid8(), first: p[0], last: p.slice(1).join(' '), ini: iniOf(nm), team }); n++;
+    TM.roster.push({ rid: rid8(), first: p[0], last: p.slice(1).join(' '), ini: iniOf(nm), team, ...(email ? { email } : {}) }); n++;
   });
   save(); sendSetup(); ui(); sheetUI(); toast(n ? 'Read ' + n + ' students.' : 'No names found in that file.');
 }
