@@ -335,7 +335,9 @@ const cleanTest = r => {
     partA = { possible: r.partA.possible, source: r.partA.source === 'Classroom' ? 'Classroom' : 'Forms', at: Number.isFinite(r.partA.at) ? r.partA.at : r.at, scores: sc };
   }
   const entered = {}; if (r.entered && typeof r.entered === 'object') Object.keys(r.entered).slice(0, 200).forEach(k => { if (k.length <= 70 && r.entered[k] === true) entered[k] = true; }); // which scores you have typed into Skyward
-  return { id: r.id, code: r.code, className: s(r.className, 40), title: s(r.title, 80) || 'Test', at: r.at, state: r.state === 'ended' ? 'ended' : 'open', released: !!r.released, hasDraw: !!r.hasDraw, qs, students, entered, ...(partA ? { partA } : {}), saved: Number.isFinite(r.saved) ? r.saved : r.at };
+  // drawings as small JPEG pictures, one per student per question ("studentKey|question number"); anything that is not a plain JPEG data URL is dropped
+  const draws = {}; if (r.draws && typeof r.draws === 'object') Object.keys(r.draws).slice(0, 2000).forEach(k => { const v = r.draws[k]; if (/^.{1,70}\|\d{1,2}$/.test(k) && typeof v === 'string' && v.length < 600000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(v)) draws[k] = v; });
+  return { id: r.id, code: r.code, className: s(r.className, 40), title: s(r.title, 80) || 'Test', at: r.at, state: r.state === 'ended' ? 'ended' : 'open', released: !!r.released, hasDraw: !!r.hasDraw, qs, students, entered, ...(Object.keys(draws).length ? { draws } : {}), ...(partA ? { partA } : {}), saved: Number.isFinite(r.saved) ? r.saved : r.at };
 };
 async function testsMerge(list) { // restore: add results that are not already here
   const have = new Set((await testsAll()).map(r => r.id)); let n = 0;

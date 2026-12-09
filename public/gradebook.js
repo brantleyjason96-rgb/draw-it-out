@@ -39,6 +39,29 @@ function calc(t, key) {
 }
 const totalOf = (t, key) => { const c = calc(t, key); return c.ready ? { total: c.total, of: c.of } : null; };
 
+// ---- drawings (kept as small pictures when a test is closed) ----
+const drawOf = (t, key, i) => (t.draws && t.draws[key + '|' + (i + 1)]) || null;
+const hasDraws = t => !!t.draws && Object.keys(t.draws).length > 0;
+const fileSafe = x => String(x).replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50) || 'drawings';
+function saveBlob(blob, name) { const a = h('a', { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+function pageFor(t, name, i, key) {
+  const s = cellOf(t, key), q = t.qs[i], pts = s && s.per[i] != null ? num(s.per[i]) + ' / ' + num(q.pts) : 'not scored', cm = s && s.c[i] ? 'Comment: ' + s.c[i] : '';
+  return { title: name, lines: [t.title + ' · ' + when(t) + ' · ' + (t.className || ''), 'Question ' + (i + 1) + ': ' + (q.text || '(no words)'), 'Points: ' + pts + (cm ? '   ' + cm : '')], img: drawOf(t, key, i), foot: 'Draw It Out · saved ' + new Date().toISOString().slice(0, 10) };
+}
+function savePdf(pages, name) { if (!pages.length) return toast('There are no drawings to save here.'); saveBlob(PDFK.build(pages), name + '.pdf'); toast('Saved ' + pages.length + (pages.length === 1 ? ' page' : ' pages') + ' to your Downloads.'); }
+function savePng(url, name) {
+  const im = new Image(); im.onload = () => { const cv = h('canvas', { width: im.naturalWidth, height: im.naturalHeight }); cv.getContext('2d').drawImage(im, 0, 0); cv.toBlob(b => saveBlob(b, name + '.png')); }; im.src = url;
+}
+const drawIdx = t => t.qs.map((q, i) => q.kind === 'draw' ? i : -1).filter(i => i >= 0);
+function classPdf(M, t) { // one page per drawing, question by question, students in class-list order
+  const pages = []; drawIdx(t).forEach(i => M.rows.forEach(r => { if (drawOf(t, r.key, i)) pages.push(pageFor(t, r.name, i, r.key)); }));
+  savePdf(pages, 'draw-it-out-' + fileSafe(t.title) + '-' + fileSafe(t.className || code) + '-drawings');
+}
+function studentPdf(M, key, name, tests) { // every drawing this student has in the Gradebook (or in one test), newest test first
+  const pages = []; (tests || M.tests.slice().reverse()).forEach(t => drawIdx(t).forEach(i => { if (drawOf(t, key, i)) pages.push(pageFor(t, name, i, key)); }));
+  savePdf(pages, 'draw-it-out-' + fileSafe(name) + '-drawings');
+}
+
 // ---- the screen ----
 function render() {
   const sc = main.querySelector('.gbscroll'), sx = sc ? sc.scrollLeft : 0, sy = sc ? sc.scrollTop : 0;
@@ -70,6 +93,7 @@ function grid(M) {
       h('span', { className: 'ts', textContent: rd.length + ' ready · ' + en + ' entered' }),
       ...(t.partA ? [h('span', { className: 'ts', textContent: 'Part A: ' + Object.values(t.partA.scores).filter(v => v.p != null).length + ' scores from ' + t.partA.source })] : []),
       h('div', { className: 'tact' }, h('button', { className: 'b sm', type: 'button', textContent: t.partA ? 'Part A…' : 'Import Part A', title: 'Add the Google Forms score from a file (matched by email, read on this computer)', onclick: () => { imp = newImport(t); render(); scrollTo(0, 0); } }),
+        ...(hasDraws(t) ? [h('button', { className: 'b sm', type: 'button', textContent: 'Drawings (PDF)', title: 'One PDF with every student\'s drawing for this test, a page each', onclick: () => classPdf(M, t) })] : []),
         h('button', { className: 'b sm', type: 'button', textContent: 'Copy totals', title: 'Copies each student\'s total in class-list order, one per line, to paste into a spreadsheet', onclick: () => copyColumn(M, t) }),
         h('button', { className: 'b sm ter danger', type: 'button', textContent: 'Remove', title: 'Delete this test from the Gradebook', onclick: () => removeTest(t) }))));
   });
@@ -111,6 +135,7 @@ function studentPage(M, key) {
   if (!row) { who = null; return h('div'); }
   box.append(h('div', { className: 'thead' }, h('h2', { textContent: row.name }), h('button', { className: 'b', type: 'button', textContent: 'Back to the hour', onclick: () => { who = null; render(); } })));
   const sum = h('div', { className: 'tnote' }); box.append(sum);
+  if (M.tests.some(t => drawIdx(t).some(i => drawOf(t, key, i)))) box.append(h('div', { className: 'trow' }, h('button', { className: 'b', type: 'button', textContent: 'Save all drawings (PDF)', onclick: () => studentPdf(M, key, row.name) }), h('span', { className: 'tnote', style: 'padding:0;background:none', textContent: 'For a conference or a grade question. Saved to your Downloads.' })));
   let any = false;
   const upd = () => { let a = 0, b = 0; M.tests.forEach(t => { const x = totalOf(t, key); if (x) { a += x.total; b += x.of; } }); sum.textContent = b ? 'All finished tests together: ' + num(a) + ' of ' + num(b) + ' points (' + pct(a, b) + ').' : 'No finished totals yet.'; };
   M.tests.slice().reverse().forEach(t => {
@@ -134,6 +159,8 @@ function studentPage(M, key) {
       };
       card.append(h('div', { className: 'sp-q' }, h('span', { className: 'kchip ' + (q.kind === 'draw' ? 'draw' : 'auto'), textContent: 'Q' + (i + 1) + ' ' + KIND[q.kind] }), h('span', { textContent: q.text || '(no words)' }), h('label', { className: 'trow', style: 'gap:6px' }, inp, ' / ' + num(q.pts)),
         ...(s.c[i] ? [h('div', { className: 'cm', textContent: 'Your comment: ' + s.c[i] })] : [])));
+      const url = q.kind === 'draw' ? drawOf(t, key, i) : null;
+      if (url) card.append(h('div', { className: 'dthumb' }, h('img', { src: url, alt: 'Drawing by ' + row.name + ' for question ' + (i + 1) }), h('div', { className: 'trow' }, h('button', { className: 'b sm', type: 'button', textContent: 'Save picture (PNG)', onclick: () => savePng(url, 'draw-it-out-' + fileSafe(row.name) + '-' + fileSafe(t.title) + '-q' + (i + 1)) }))));
     });
     box.append(card);
   });

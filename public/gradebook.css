@@ -38,4 +38,6 @@
 .tcard .gbscroll .ttable td{font-size:var(--fs-sm)}
 .tcard .gbscroll .ttable select{min-height:36px;max-width:240px}
 .tcard #papts{min-height:44px}
+.dthumb{display:flex;flex-direction:column;gap:6px;padding:4px 0 10px}
+.dthumb img{max-width:min(560px,100%);height:auto;border:1px solid var(--line2);border-radius:var(--r-md);background:#fff}
 @media(max-width:700px){.gbscroll{max-height:none}.gbt .sn{min-width:120px}}

@@ -93,15 +93,16 @@ function restoreTest() {
 
 // ---- saving: one record per test, kept in this browser ----
 let saveT = 0;
+let drawsCap = null; // { 'studentKey|questionNumber': 'data:image/jpeg;base64,…' }, taken when the test is closed
 function record() {
   const qs = T.qs.map(q => ({ kind: q.kind, pts: q.pts, text: q.text }));
   return {
     id: T.id, code, className: per.name, title: T.title, at: T.startedAt, state: T.state, released: !!T.released, hasDraw: !!T.hasDraw, qs,
-    students: stu.slice().sort(byName).map(s => ({ rid: s.rid, name: full(s), per: s.pts, c: T.qs.map((q, i) => notes[s.id + ':' + i] || ''), total: s.total, of: s.of, done: s.done, graded: s.graded })), saved: Date.now()
+    students: stu.slice().sort(byName).map(s => ({ rid: s.rid, name: full(s), per: s.pts, c: T.qs.map((q, i) => notes[s.id + ':' + i] || ''), total: s.total, of: s.of, done: s.done, graded: s.graded })), saved: Date.now(), ...(drawsCap ? { draws: drawsCap } : {})
   };
 }
 // (the Gradebook keeps which scores you have typed into Skyward on the same record, so a save here keeps them)
-async function saveRecord() { const old = await testGet(T.id), r = record(); if (old && old.entered) r.entered = old.entered; if (old && old.partA) r.partA = old.partA; return testPut(r); }
+async function saveRecord() { const old = await testGet(T.id), r = record(); if (old && old.entered) r.entered = old.entered; if (old && old.partA) r.partA = old.partA; if (!r.draws && old && old.draws) r.draws = old.draws; return testPut(r); }
 function persist() { clearTimeout(saveT); saveT = setTimeout(() => { if (T) saveRecord(); }, 1200); }
 const flush = () => { clearTimeout(saveT); return T ? saveRecord() : Promise.resolve(true); };
 window.addEventListener('pagehide', () => { if (T) flush(); });
@@ -219,10 +220,29 @@ function endTest() {
   if (!left) return go();
   ask(left + (left === 1 ? ' student has' : ' students have') + ' not handed in. Ending the test hands in whatever they have.', { title: 'End the test?', ok: 'End test', cancel: 'Keep going', danger: true }).then(y => y && go());
 }
+// Each answered drawing is kept as a small picture (the question's background and the student's drawing together) so you can save it later for a conference.
+// The server forgets drawings when the test closes; these pictures live in this browser with the scores.
+async function captureDraws() {
+  const idx = T.qs.map((q, i) => q.kind === 'draw' ? i : -1).filter(i => i >= 0); if (!idx.length) return;
+  idx.forEach(i => !TQ[i] && ws.send({ t: 'tget', q: i }));
+  for (let k = 0; k < 40 && idx.some(i => !TQ[i]); k++) await new Promise(r => setTimeout(r, 150));
+  const out = {};
+  for (const i of idx) {
+    const q = TQ[i]; if (!q) continue;
+    const im = loadImg(q.question.img, () => {}); if (im && !im.complete) await new Promise(r => { im.onload = im.onerror = r; setTimeout(r, 3000); });
+    for (const it of q.items) {
+      if (!it.answered || !it.objs || !it.objs.length) continue;
+      const s = stu.find(x => x.id === it.id), key = (it.rid || (s && s.rid)) || 'n:' + full(s || it).toLowerCase();
+      const w = 720, cv = h('canvas', { width: w, height: Math.max(240, Math.min(1000, Math.round(w * (it.bh || 500) / (it.bw || 800)))) });
+      try { paintBoard(cv, it.objs, q.question.bg, im, it.bw || 800, it.bh || 500, null); out[key + '|' + (i + 1)] = cv.toDataURL('image/jpeg', 0.72); } catch {}
+    }
+  }
+  if (Object.keys(out).length) drawsCap = out;
+}
 async function closeTest() {
   const un = stu.filter(s => !s.graded).length;
   if (!await ask((un ? un + ' student' + (un === 1 ? ' still has' : 's still have') + ' unscored drawings. ' : '') + 'Students go back to the class. The results stay saved in this browser under Past tests.', { title: 'Close this test?', ok: 'Close test', cancel: 'Not yet' })) return;
-  await flush(); closing = true; store.removeItem(DEF);
+  await captureDraws(); await flush(); closing = true; store.removeItem(DEF);
   downloadResults(record()); toast('Results saved to your Downloads as a CSV file, and to your Gradebook. Back up everything now so they are safe.', { label: 'Back up now', f: doBackup, ms: 14000 });
   ws.send({ t: 'tclose' });
 }
