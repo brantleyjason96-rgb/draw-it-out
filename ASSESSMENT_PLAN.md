@@ -66,6 +66,7 @@ Cells the other tabs read. All have defaults so a first test needs only three ch
 | Gradebook out of | `0` = leave as points added together | Set to e.g. `50` to scale the combined percent to a 50-point assignment. |
 | Weights (A / B) | none (points added) | Optional, e.g. 70% / 30%. |
 | Missing part counts as | **Blank** | Option: **Zero**. Blank protects against pasting false zeros. |
+| Hour to show | **All** | Dropdown of the hours found on the Roster (1, 2, 3 …). Drives the Gradebook tab and the By hour summary. |
 
 ### 2. Form Responses
 Make this the Form's response destination (Form → Responses → Link to Sheets → *Select existing spreadsheet*), so it fills itself. Nothing to paste.
@@ -76,7 +77,7 @@ Paste the CSV from Draw It Out → Export → **Merge Sheet format**. Columns, f
 `Email, Name, Q1 … Qn, Part B points, Part B possible, Handed in, Unscored`
 
 ### 4. Roster
-Paste the class list from Draw It Out → **Export class list**: `Name, Email, Section`. This tab decides who must appear on Combined, so a student who did neither part shows up as **Missing both** instead of vanishing.
+Paste the class list from Draw It Out → **Export class list**: `Name, Email, Hour`. The hour is the Draw It Out class name (for example "3rd hour"), so the export fills it in. This tab decides who must appear on Combined, so a student who did neither part shows up as **Missing both** instead of vanishing.
 
 ### 5. Combined (one row per rostered student)
 Formulas, one row per roster line (written once at the top and filled down). Shown with Sheets syntax; Setup cell names stand in for cell addresses.
@@ -97,22 +98,33 @@ Formulas, one row per roster line (written once at the top and filled down). Sho
   5. Forms count > 1 → `Check: n Forms responses, using latest`
   6. else `OK`
 
-Conditional formatting colours Status (green OK, amber check, red missing). A filter on Section handles several classes in one Sheet.
+Conditional formatting colours Status (green OK, amber check, red missing). Combined has an **Hour** column, looked up from the Roster, so every student carries their hour even though neither Forms nor Draw It Out records it.
 
-### 6. Checks
+### 6. By hour
+One row per hour, plus an All row: students on the roster, complete (Status OK), missing a part, not fully scored, class average percent, high and low. It reads the **Hour** column on Combined, so it follows the roster and needs no extra pasting.
+
+### 7. Checks
 Three short lists, each empty when everything lines up:
 - Emails in Forms that are not on the Roster.
 - Emails in DIO that are not on the Roster.
 - Emails with more than one Forms response.
 Plus a one-line summary at the top: `24 of 26 students complete; 1 missing Part B; 1 not fully scored.`
 
-### 7. Gradebook
-The tab to copy from. Columns: `Name, Email/ID, Total, Possible, Percent` (order configurable on Setup to match the real gradebook import). Students whose Status is not `OK` or `Check` are left blank by default, so nothing incomplete is pasted by accident.
+### 8. Gradebook
+The tab to copy from. It shows only the hour chosen in **Setup → Hour to show** (or everyone when set to All), sorted by name, so you paste one hour into the gradebook at a time. Columns: `Name, Email/ID, Total, Possible, Percent` (order configurable on Setup to match the real gradebook import). Students whose Status is not `OK` or `Check` are left blank by default, so nothing incomplete is pasted by accident.
 
 ### Building and testing the template
 - Build it with the Sheets connector if it can create a spreadsheet; otherwise produce an `.xlsx` to upload and convert. Decide at build time.
 - Test with a fake 12-student class covering every row of the problem table: all OK, missing A, missing B, missing both, a retake, an email in different case, an email on neither list, an unscored whiteboard, a student with weights applied. The template is not done until each lands in the right Status and the Gradebook tab matches a hand calculation.
 - I cannot execute Sheets formulas outside Sheets, so the syntax above (especially `XLOOKUP` with a reverse search and the `REGEXEXTRACT` of the Forms score text) is verified by this test, not assumed.
+
+## Class hours
+Each hour is its own class in Draw It Out (its own code, its own class list), and the Roster tab is the single place that says which hour a student is in.
+
+- **One Sheet per test, all hours together.** Students are matched by email, so the hour does not matter to the join. Pull one hour with **Setup → Hour to show**, or look at the **By hour** tab for averages and who is missing in each.
+- **Sending the test:** send the same test to each hour's class. Each hour gets its own export, and you paste them one after another into the DIO tab.
+- **Student who changes hours or sits another hour's test:** nothing breaks. Their score is found by email, and the Roster decides which hour it counts toward. Move them by editing one Roster row.
+- **A student in the Roster but in no hour** shows with a blank Hour and is flagged on Checks.
 
 ## Build phases (app)
 
@@ -130,7 +142,8 @@ The tab to copy from. Columns: `Name, Email/ID, Total, Possible, Percent` (order
 
 **Phase 3: Exports**
 - **Merge Sheet format** CSV exactly as in the DIO tab above, built in the browser from the class list. Reuses `SK.csv` (which already guards against spreadsheet formula injection).
-- **Export class list** CSV for the Roster tab.
+- **Export class list** CSV for the Roster tab: `Name, Email, Hour`. Export one class at a time, or **all classes at once** with the hour filled in for each.
+- **Merge Sheet format** exports can be pasted one hour after another into the DIO tab. The tab stacks them, and matching is by email, so the hour never affects the join.
 - Optional gradebook presets (generic, Google Classroom, custom column order), once the real gradebook is known.
 - Per-question breakdown and the existing idea tags stay in the file for reteaching.
 
