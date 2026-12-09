@@ -12,6 +12,8 @@ Draw It Out (Part B) ──► CSV export ──► DIO tab ─┘      ▲
 Class list (with email) ──► CSV ──► Roster tab ─────────┘  (drives who must appear)
 ```
 
+Mock-up of every screen below (Tests tab, test setup, live monitor, student view, grading, export, merge Sheet): `mockups/assessment.html`.
+
 ## What the app does today, and what is missing
 
 **Already there**

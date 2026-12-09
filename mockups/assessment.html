@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tests mock-up</title>
+<link rel="stylesheet" href="../public/tokens.css">
+<style>
+/* Mock-up of the proposed Tests feature (see ASSESSMENT_PLAN.md): a Tests tab on Today, test setup, a live monitor,
+   the student test view, grading one question across the class, the export, and the merge Sheet.
+   Colours and sizes come from public/tokens.css. Fonts are the app's own files by relative path. Nothing is fetched from another site.
+   All names and emails are made up. Everything in .mock is a mock-up control, not part of the design. */
+@font-face{font-family:'Figtree';font-weight:400 800;src:url(../public/fonts/figtree-latin-wght-normal.woff2) format('woff2')}
+@font-face{font-family:'Bricolage Grotesque';font-weight:700;src:url(../public/fonts/bricolage-grotesque-latin-700-normal.woff2) format('woff2')}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;font:var(--fs-md)/1.4 var(--font-body);color:var(--c-ink);background:var(--c-bg)}
+h1,h2,h3{font-family:var(--font-display);margin:0;line-height:1.15}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--c-focus);outline-offset:2px}
+svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.mut{color:var(--c-muted)}
+.gut{padding-left:max(24px,env(safe-area-inset-left,0px));padding-right:max(24px,env(safe-area-inset-right,0px))}
+
+/* mock-up controls */
+.mock{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;padding-block:6px;background:var(--c-warn-soft);border-bottom:2px dashed var(--c-warn-line);color:var(--c-warn-strong);font-size:var(--fs-sm)}
+.mseg{display:inline-flex;border:1px solid var(--c-control);border-radius:var(--r-sm);overflow:hidden;background:#fff;flex-wrap:wrap}
+.mseg button{border:0;background:none;padding:6px 10px;min-height:34px;font-weight:600;font-size:var(--fs-sm);color:var(--c-ink)}
+.mseg button+button{border-left:1px solid var(--c-line)}
+.mseg button[aria-pressed=true]{background:var(--c-ink);color:#fff}
+
+/* buttons: three levels */
+.b{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border-radius:var(--r-md);border:1px solid var(--c-control);background:#fff;font-weight:600;white-space:nowrap}
+.b:hover{background:var(--c-surface-2)}
+.b.pri{background:var(--c-primary);border-color:var(--c-primary);color:#fff;font-weight:700}
+.b.pri:hover{background:var(--c-primary-strong)}
+.b.ter{border-color:transparent;background:none;color:var(--c-ink-2)}
+.b.ter:hover{background:var(--c-fill)}
+.b.sq{padding:0;width:44px}
+.b.sm{min-height:36px;padding:0 12px;font-size:var(--fs-sm)}
+.b.danger{color:var(--c-bad)}
+
+/* top bar (same as Today) */
+.tb{background:var(--c-dark);color:#fff;display:flex;align-items:center;gap:24px;min-height:68px}
+.logo{display:flex;align-items:center;gap:10px;font-family:var(--font-display);font-weight:700;font-size:var(--fs-xl);color:#fff;text-decoration:none}
+.logo svg{width:30px;height:30px;border-radius:8px;box-shadow:0 0 0 1px rgba(255,255,255,.3)}
+.tabs{display:flex;gap:4px;align-self:stretch;align-items:stretch}
+.tabs button{border:0;background:none;color:#fff;padding:0 18px;font-weight:600;font-size:var(--fs-md);border-bottom:4px solid transparent;opacity:.8}
+.tabs button:hover{opacity:1;background:var(--c-dark-2)}
+.tabs button[aria-selected=true]{opacity:1;border-bottom-color:var(--c-focus-on-dark)}
+.tb .sp{flex:1}
+.tb .b{background:none;border-color:var(--c-dark-line);color:#fff}
+.tb .b:hover{background:var(--c-dark-2)}
+.tb :focus-visible{outline-color:var(--c-focus-on-dark)}
+.newdot{display:inline-block;margin-left:6px;padding:0 7px;border-radius:99px;background:var(--c-warn-on-dark);color:var(--c-on-sky);font-size:12px;font-weight:800;vertical-align:2px}
+
+main{max-width:1100px;margin:0 auto;padding:28px 24px 40px}
+.head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+.head h1{font-size:var(--fs-4xl)}
+.head p{margin:4px 0 0}
+.crumb{font-size:var(--fs-sm);color:var(--c-muted);margin-bottom:6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.crumb button{border:0;background:none;padding:0;color:var(--c-primary);font-weight:600;text-decoration:underline}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px}
+.card{background:#fff;border:1px solid var(--c-line);border-radius:var(--r-xl);padding:18px}
+.chip{display:inline-flex;align-items:center;gap:6px;border-radius:var(--r-pill);padding:2px 12px;font-weight:700;font-size:var(--fs-sm);background:var(--c-fill);color:var(--c-ink-2);white-space:nowrap}
+.chip.good{background:var(--c-good-soft);color:var(--c-good-strong)}
+.chip.warn{background:var(--c-warn-soft);color:var(--c-warn-strong)}
+.chip.bad{background:var(--c-bad-soft);color:var(--c-bad-strong)}
+.chip.pri{background:var(--c-primary-tint);color:var(--c-primary-strong)}
+.code{font-family:var(--font-display);letter-spacing:.16em}
+.sech{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:26px 0 12px}
+.sech h2{font-size:var(--fs-2xl)}
+.callout{border-radius:var(--r-lg);padding:12px 16px;display:flex;gap:10px;align-items:flex-start;font-size:var(--fs-sm)}
+.callout.warn{background:var(--c-warn-soft);border:1px solid var(--c-warn-line);color:var(--c-warn-strong)}
+.callout.info{background:var(--c-primary-soft);border:1px solid var(--c-primary-line);color:var(--c-ink-2)}
+.callout.good{background:var(--c-good-soft);border:1px solid #B9DFC9;color:var(--c-good-strong)}
+.callout b{color:inherit}
+
+/* tests tab */
+.test{display:flex;flex-direction:column;gap:12px}
+.test .top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.test h3{font-size:var(--fs-xl)}
+.hr{display:grid;grid-template-columns:96px 1fr auto;align-items:center;gap:10px;font-size:var(--fs-sm)}
+.hr .nm{font-weight:700}
+.meter{height:10px;border-radius:99px;background:var(--c-fill);overflow:hidden}
+.meter i{display:block;height:100%;background:var(--c-good);width:var(--w)}
+.meter.amber i{background:var(--c-warn-fill)}
+.newc{display:flex;flex-direction:column;align-items:center;justify-content:center;border:2px dashed var(--c-control);background:transparent;min-height:230px;color:var(--c-ink-2);font-weight:700;gap:8px;text-align:center;border-radius:var(--r-xl)}
+.newc:hover{background:#fff}
+
+/* setup */
+.cols2{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px;align-items:start}
+@media(max-width:900px){.cols2{grid-template-columns:1fr}}
+.field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.field label,.lbl{font-weight:700;font-size:var(--fs-sm);color:var(--c-ink-2)}
+.field input[type=text]{min-height:48px;padding:0 12px;border:2px solid var(--c-control);border-radius:var(--r-md);font-weight:600}
+.qrow{display:grid;grid-template-columns:32px 28px minmax(0,1fr) auto 110px;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--c-line)}
+.qrow:first-child{border-top:0}
+.qrow .n{font-weight:800;color:var(--c-muted)}
+.qrow .t{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qrow .t small{display:block;font-weight:500;color:var(--c-muted);font-size:var(--fs-xs)}
+.grab{color:var(--c-muted);cursor:grab;display:grid;place-items:center;height:36px}
+.pts{display:flex;align-items:center;gap:6px}
+.pts input{width:64px;min-height:40px;border:1px solid var(--c-control);border-radius:var(--r-sm);text-align:center;font-weight:700}
+.tot{display:flex;justify-content:flex-end;gap:10px;align-items:baseline;padding-top:12px;border-top:2px solid var(--c-line);font-weight:700}
+.tot span{font-family:var(--font-display);font-size:var(--fs-2xl)}
+.sw{display:flex;align-items:flex-start;gap:12px;padding:10px 0;border-top:1px solid var(--c-line)}
+.sw:first-of-type{border-top:0}
+.sw p{margin:2px 0 0;font-size:var(--fs-sm);color:var(--c-muted)}
+.tog{flex:none;width:46px;height:26px;border-radius:99px;background:var(--c-control);position:relative;border:0;margin-top:2px}
+.tog::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .12s}
+.tog[aria-checked=true]{background:var(--c-primary)}
+.tog[aria-checked=true]::after{left:23px}
+.tog[disabled]{opacity:.55}
+.hours{display:flex;flex-direction:column;gap:8px}
+.hopt{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;border:1px solid var(--c-line-2);border-radius:var(--r-md);font-weight:600}
+.hopt input{width:20px;height:20px}
+.hopt .code{margin-left:auto;color:var(--c-ink-2)}
+.snippet{background:var(--c-surface-2);border:1px dashed var(--c-control);border-radius:var(--r-md);padding:12px 14px;font-size:var(--fs-sm);line-height:1.5}
+
+/* monitor / tables */
+.statrow{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.stat{background:#fff;border:1px solid var(--c-line);border-radius:var(--r-lg);padding:10px 16px;min-width:120px}
+.stat b{display:block;font-family:var(--font-display);font-size:var(--fs-2xl)}
+.stat span{font-size:var(--fs-sm);color:var(--c-muted)}
+.tabsub{display:flex;gap:4px;border-bottom:1px solid var(--c-line);margin:0 0 14px;flex-wrap:wrap}
+.tabsub button{border:0;background:none;padding:10px 16px;font-weight:700;border-bottom:3px solid transparent;color:var(--c-ink-2)}
+.tabsub button[aria-selected=true]{border-bottom-color:var(--c-primary);color:var(--c-ink)}
+table.t{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--c-line);border-radius:var(--r-lg);overflow:hidden}
+table.t th{background:var(--c-surface-2);text-align:left;font-size:var(--fs-sm);color:var(--c-ink-2);padding:10px 12px;border-bottom:1px solid var(--c-line)}
+table.t td{padding:8px 12px;border-bottom:1px solid var(--c-line);font-size:var(--fs-sm);vertical-align:middle}
+table.t tr:last-child td{border-bottom:0}
+table.t td.num,table.t th.num{text-align:right;font-variant-numeric:tabular-nums}
+.who{font-weight:700}
+.ov{overflow-x:auto}
+
+/* student window */
+.win{max-width:1000px;margin:0 auto;border-radius:var(--r-xl);overflow:hidden;box-shadow:var(--sh-3);border:1px solid var(--c-line-2);background:var(--c-desk);display:flex;flex-direction:column;height:600px;position:relative}
+.sq{background:var(--c-question);color:#fff;padding:10px 16px;display:flex;gap:14px;align-items:flex-start}
+.sq .qt{flex:1;font-size:var(--fs-xl);line-height:1.3;padding-top:3px}
+.sq .qt small{display:block;font-size:var(--fs-md);font-weight:700;margin-bottom:2px}
+.sq .tm{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none}
+.pill{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border-radius:99px;background:#fff;color:var(--c-ink);font-weight:700;font-size:var(--fs-sm)}
+.pill.lo{background:var(--c-warn-soft);color:var(--c-warn-strong)}
+.smid{flex:1;min-height:0;display:flex}
+.rail{width:76px;background:#fff;border-right:1px solid var(--c-line);padding:8px 6px;display:flex;flex-direction:column;gap:4px}
+.tool{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:56px;border:0;border-radius:var(--r-md);background:none;font-size:13px;font-weight:600;color:var(--c-ink-2)}
+.tool[aria-pressed=true]{background:var(--c-ink);color:#fff}
+.paperw{flex:1;display:grid;place-items:center;padding:14px;min-width:0}
+.paper{width:100%;max-width:520px;aspect-ratio:4/3;background:#fff;border-radius:4px;box-shadow:0 1px 3px rgba(23,33,43,.2)}
+.paper svg{width:100%;height:100%;display:block}
+.sbar{background:#fff;border-top:1px solid var(--c-line);padding:8px 16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.qnav{display:flex;gap:6px;align-items:center}
+.qn{width:40px;height:40px;border-radius:var(--r-md);border:2px solid var(--c-line-2);background:#fff;font-weight:800;display:grid;place-items:center;font-size:var(--fs-sm)}
+.qn.done{background:var(--c-good-soft);border-color:var(--c-good);color:var(--c-good-strong)}
+.qn.cur{background:var(--c-ink);border-color:var(--c-ink);color:#fff}
+.qn.flag{border-style:dashed}
+.saved{display:inline-flex;align-items:center;gap:6px;color:#fff;font-weight:700;font-size:var(--fs-sm)}
+.scrim{position:absolute;inset:0;background:var(--c-scrim);display:grid;place-items:center;z-index:5;padding:16px}
+.dlg{background:#fff;border-radius:var(--r-2xl);box-shadow:var(--sh-3);padding:24px 28px;max-width:420px}
+.dlg h2{font-size:var(--fs-2xl);margin-bottom:8px}
+.dlg .acts{display:flex;gap:8px;margin-top:18px;justify-content:flex-end}
+
+/* grading */
+.gwrap{display:grid;grid-template-columns:260px minmax(0,1fr);gap:16px;align-items:start}
+@media(max-width:900px){.gwrap{grid-template-columns:1fr}}
+.qlist{display:flex;flex-direction:column;gap:4px}
+.qlist button{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 10px;border:1px solid transparent;border-radius:var(--r-md);background:none;text-align:left;font-weight:600}
+.qlist button:hover{background:var(--c-fill)}
+.qlist button[aria-current=true]{background:#fff;border-color:var(--c-line-2);box-shadow:var(--sh-1)}
+.qlist .sp{flex:1}
+.rub{font-size:var(--fs-sm);line-height:1.5}
+.rub li{margin-bottom:4px}
+.draws{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.dc{background:#fff;border:2px solid var(--c-line);border-radius:var(--r-lg);overflow:hidden;display:flex;flex-direction:column}
+.dc.un{border-color:var(--c-warn-fill);border-style:dashed}
+.dc .pic{aspect-ratio:4/3;background:#fff;border-bottom:1px solid var(--c-line)}
+.dc .pic svg{width:100%;height:100%;display:block}
+.dc .meta{padding:8px 10px;display:flex;align-items:center;justify-content:space-between;gap:6px}
+.sc{display:flex;gap:4px;padding:0 10px 10px}
+.sc button{flex:1;min-height:40px;border:1px solid var(--c-control);border-radius:var(--r-sm);background:#fff;font-weight:800}
+.sc button[aria-pressed=true]{background:var(--c-ink);border-color:var(--c-ink);color:#fff}
+.sc button:hover{background:var(--c-fill)}
+.sc button[aria-pressed=true]:hover{background:var(--c-ink)}
+.cm{padding:0 10px 10px}
+.cm input{width:100%;min-height:36px;border:1px solid var(--c-line-2);border-radius:var(--r-sm);padding:0 8px;font-size:var(--fs-sm)}
+.kbd{display:inline-block;border:1px solid var(--c-control);border-bottom-width:2px;border-radius:5px;padding:0 6px;font-weight:700;font-size:var(--fs-xs);background:#fff}
+
+/* faux spreadsheet */
+.sheet{background:#fff;border:1px solid var(--c-line-2);border-radius:var(--r-lg);overflow:hidden;box-shadow:var(--sh-1)}
+.sheet .ttl{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--c-line);font-weight:700}
+.sheet .ttl i{width:22px;height:28px;border-radius:3px;background:var(--c-good);display:block}
+.sheet .fx{display:flex;gap:10px;padding:6px 14px;border-bottom:1px solid var(--c-line);font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;background:var(--c-surface-2);color:var(--c-ink-2);overflow-x:auto;white-space:nowrap}
+.sheet table{border-collapse:collapse;width:100%;font-size:13px}
+.sheet th{background:var(--c-surface-2);color:var(--c-muted);font-weight:600;border:1px solid var(--c-line);padding:4px 8px;text-align:center}
+.sheet th.h{background:var(--c-fill);color:var(--c-ink);font-weight:800;text-align:left}
+.sheet td{border:1px solid var(--c-line);padding:4px 8px;white-space:nowrap}
+.sheet td.rn{background:var(--c-surface-2);color:var(--c-muted);text-align:center;width:34px}
+.sheet td.num{text-align:right;font-variant-numeric:tabular-nums}
+.st{display:inline-block;padding:1px 8px;border-radius:4px;font-weight:700;font-size:12px}
+.st.ok{background:var(--c-good-soft);color:var(--c-good-strong)}
+.st.chk{background:var(--c-warn-soft);color:var(--c-warn-strong)}
+.st.miss{background:var(--c-bad-soft);color:var(--c-bad-strong)}
+.sheet .tabsbar{display:flex;gap:2px;background:var(--c-surface-2);border-top:1px solid var(--c-line);padding:0 8px;overflow-x:auto}
+.sheet .tabsbar button{border:0;background:none;padding:9px 12px;font-size:13px;font-weight:600;color:var(--c-ink-2);border-top:3px solid transparent;white-space:nowrap}
+.sheet .tabsbar button[aria-selected=true]{background:#fff;color:var(--c-ink);border-top-color:var(--c-good)}
+.sheet .tabsbar button.dim{color:var(--c-muted);font-weight:500}
+.annot{font-size:var(--fs-sm);color:var(--c-muted);margin:10px 2px}
+
+.toast{position:fixed;left:50%;top:76px;transform:translateX(-50%);background:var(--c-dark);color:#fff;border:2px solid #fff;border-radius:var(--r-lg);padding:10px 18px;font-weight:600;box-shadow:var(--sh-2);z-index:40}
+@media(max-width:700px){.tb{flex-wrap:wrap;gap:6px 12px;padding-block:8px;min-height:0}.tabs{order:3;width:100%;overflow-x:auto;min-height:48px}.tabs button{padding:0 14px;white-space:nowrap}main{padding:20px 16px 8px}.gut{padding-left:16px;padding-right:16px}.head h1{font-size:var(--fs-3xl)}.grid{grid-template-columns:1fr}.qrow{grid-template-columns:24px minmax(0,1fr) 90px}.qrow .grab,.qrow .chipcol{display:none}}
+</style>
+</head>
+<body>
+<div class="mock gut" role="group" aria-label="Mock-up controls">
+ <span><b>Mock-up of the proposed Tests feature.</b> All names are made up. Jump to a screen:</span>
+ <span class="mseg" id="mscreen">
+  <button data-s="tests">1 Tests tab</button>
+  <button data-s="setup">2 Set up a test</button>
+  <button data-s="monitor">3 Live monitor</button>
+  <button data-s="student">4 Student view</button>
+  <button data-s="grade">5 Grade</button>
+  <button data-s="export">6 Export</button>
+  <button data-s="sheet">7 Merge Sheet</button>
+ </span>
+</div>
+
+<header class="tb gut" id="tb">
+ <a class="logo" href="#" aria-label="Draw It Out"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#1e3a8a"/><path d="M9 22.5c3-8 6-11 9-9s-1 7 5 2.5" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="23" cy="9" r="2.4" fill="#fbbf24"/></svg>Draw It Out</a>
+ <nav class="tabs" role="tablist" aria-label="Sections">
+  <button role="tab" data-note="Classes tab, unchanged" aria-selected="false">Classes</button>
+  <button role="tab" data-go="tests" aria-selected="true">Tests<span class="newdot">New</span></button>
+  <button role="tab" data-note="Dashboard tab, unchanged" aria-selected="false">Dashboard</button>
+  <button role="tab" data-note="Question sets tab, unchanged" aria-selected="false">Question sets</button>
+  <button role="tab" data-note="Teams tab, unchanged" aria-selected="false">Teams</button>
+ </nav>
+ <span class="sp"></span>
+ <button class="b" data-note="Opens the help page">Help</button>
+</header>
+
+<main id="main"></main>
+<div class="toast" id="toast" hidden role="status"></div>
+
+<script>
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const IC = { plus: 'M12 5v14M5 12h14', grab: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01', down: 'M6 9l6 6 6-6', check: 'M5 12l5 5L20 7', play: 'M7 4l13 8-13 8z', dl: 'M12 4v12M7 11l5 5 5-5M5 20h14', pen: 'M4 20l1-4L16.5 4.5a2.1 2.1 0 013 3L8 19l-4 1z', eraser: 'M5 16l9-9 5 5-6 6H8zM9 20h11', hand: 'M8 13V6a1.5 1.5 0 013 0v5M11 11V4.5a1.5 1.5 0 013 0V11M14 11V6.5a1.5 1.5 0 013 0V14c0 4-2 6-5 6s-4-1-6-4l-1-2a1.5 1.5 0 012-2l2 2', text: 'M5 6V4h14v2M12 4v16M9 20h6', clock: 'M12 7v5l3 2M12 3a9 9 0 100 18 9 9 0 000-18z', lock: 'M7 11V8a5 5 0 0110 0v3M5 11h14v9H5z', info: 'M12 8h.01M11 12h1v5h1M12 3a9 9 0 100 18 9 9 0 000-18z' };
+const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${IC[n]}"/></svg>`;
+
+/* ---------- made-up data ---------- */
+const HOURS = [{ n: '1st Hour', code: 'R4MT', total: 26, done: 26, graded: 26 }, { n: '3rd Hour', code: 'H9FM', total: 26, done: 24, graded: 18 }, { n: '5th Hour', code: 'K2QX', total: 28, done: 0, graded: 0, open: false }];
+const QS = [
+  { t: 'Sort the rocks: igneous, sedimentary, metamorphic', k: 'Sort', p: 6, auto: 1 },
+  { t: 'Move the pieces to show the seasons', k: 'Place It', p: 4, auto: 1 },
+  { t: 'Draw a cross-section of Earth and label the four layers', k: 'Draw', p: 4, auto: 0 },
+  { t: 'Move the arrows to show the three plate boundaries', k: 'Place It', p: 3, auto: 1 },
+  { t: 'Draw how a volcano forms at a subduction zone', k: 'Draw', p: 4, auto: 0 },
+  { t: 'Sort the layers by what they are made of', k: 'Sort', p: 4, auto: 1 }];
+const TOTAL = QS.reduce((a, q) => a + q.p, 0);
+const ROSTER = [
+  ['Ava M.', 'a.m', 'done', '5:42', 6, 0], ['Ben T.', 'b.t', 'done', '8:10', 6, 0], ['Chloe R.', 'c.r', 'working', '', 4, 0], ['Dev P.', 'd.p', 'done', '3:55', 6, 0],
+  ['Eli S.', 'e.s', 'two', '', 2, 0], ['Fatima K.', 'f.k', 'working', '', 5, 15], ['Gabe L.', 'g.l', 'done', '6:30', 6, 0], ['Hana W.', 'h.w', 'none', '', 0, 0],
+  ['Isaac D.', 'i.d', 'working', '', 3, 0], ['Jade N.', 'j.n', 'done', '2:20', 6, 0], ['Kai O.', 'k.o', 'working', '', 4, 0], ['Lena V.', 'l.v', 'done', '4:05', 6, 10]];
+const NAMES = ['Ava M.', 'Ben T.', 'Chloe R.', 'Dev P.', 'Fatima K.', 'Gabe L.', 'Isaac D.', 'Jade N.'];
+
+/* a student's drawing of Earth's layers, in four quality levels */
+function earth(v) {
+  const L = [['#E5B96B', 100, 'crust'], ['#D9763A', 82, 'mantle'], ['#F2C14E', 52, 'outer core'], ['#C73B2E', 26, 'inner core']];
+  const keep = [4, 4, 3, 2][v] ?? 4, lab = [1, 1, 1, 0][v] ? 1 : 0;
+  let s = `<svg viewBox="0 0 400 300" role="img" aria-label="A student's drawing of Earth's layers"><rect width="400" height="300" fill="#fff"/>`;
+  L.slice(0, keep).forEach(([c, r]) => s += `<circle cx="150" cy="150" r="${r * 1.2}" fill="${c}" stroke="#17212B" stroke-width="2.4"/>`);
+  const ang = [-50, -18, 18, 50];
+  if (lab) L.slice(0, keep).forEach(([, r, n], i) => {
+    const rm = i < 3 ? (r + L[i + 1][1]) / 2 * 1.2 : 10, a = ang[i] * Math.PI / 180, x = 150 + rm * Math.cos(a), y = 150 + rm * Math.sin(a);
+    s += `<circle cx="${x.toFixed(0)}" cy="${y.toFixed(0)}" r="3" fill="#17212B"/><line x1="${x.toFixed(0)}" y1="${y.toFixed(0)}" x2="284" y2="${70 + i * 52}" stroke="#17212B" stroke-width="2"/><text x="290" y="${76 + i * 52}" font-size="17" font-family="Figtree,system-ui" fill="#17212B">${n}</text>`; });
+  return s + '</svg>';
+}
+const QUAL = [0, 1, 0, 2, 1, 3, 0, 1];
+
+/* ---------- state ---------- */
+let S = { screen: 'tests', hour: 1, sheet: 'combined', hand: false, sc: [4, 3, null, 4, 2, 1, 4, 4], gq: 2, fmt: 'merge', setupHours: [1, 1, 0] };
+
+/* ---------- screens ---------- */
+function tests() {
+  return `<div class="head"><div><h1>Tests</h1><p class="mut">Self-paced, scored question sets. Your gradebook file comes out of here.</p></div>
+   <button class="b pri" data-go="setup">${ic('plus')} New test</button></div>
+  <div class="grid">
+   <article class="card test"><div class="top"><div><h3>Unit 4: Plate tectonics</h3><div class="mut" style="font-size:var(--fs-sm)">${QS.length} questions · ${TOTAL} points · Part B of a Google Form test</div></div><span class="chip warn">Grading: 1 left</span></div>
+    ${HOURS.map((h, i) => `<div class="hr"><span class="nm">${h.n}</span><span class="meter ${h.done < h.total ? 'amber' : ''}" style="--w:${Math.round(100 * h.done / h.total)}%"><i></i></span><span>${h.done}/${h.total} in</span></div>`).join('')}
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b sm" data-go="monitor">Open monitor</button><button class="b sm" data-go="grade">Grade</button><button class="b sm pri" data-go="export">${ic('dl')} Export scores</button></div></article>
+   <article class="card test"><div class="top"><div><h3>Layers quiz (practice)</h3><div class="mut" style="font-size:var(--fs-sm)">4 questions · 12 points · Draw It Out only</div></div><span class="chip good">All graded</span></div>
+    <div class="hr"><span class="nm">3rd Hour</span><span class="meter" style="--w:100%"><i></i></span><span>26/26 in</span></div>
+    <div style="display:flex;gap:8px"><button class="b sm">Open monitor</button><button class="b sm pri">${ic('dl')} Export scores</button></div></article>
+   <button class="newc" data-go="setup">${ic('plus')}<span>New test</span><span class="mut" style="font-weight:500;font-size:var(--fs-sm)">Start from any question set</span></button></div>
+  <div class="callout info" style="margin-top:20px">${ic('info')}<div><b>Live class and tests stay separate.</b> Classes keep their team points, Pulse and projector for lessons. A test turns those off, so a quiz never gives out team points by accident.</div></div>`;
+}
+
+function setup() {
+  const h = S.setupHours;
+  return `<div class="crumb"><button data-go="tests">Tests</button> › New test</div>
+  <div class="head"><div><h1>Set up a test</h1><p class="mut">Pick questions, give each its points, and choose which hours take it.</p></div><button class="b pri" data-note="Test opened. Codes are ready to share." data-go="monitor">${ic('play')} Open test</button></div>
+  <div class="cols2"><div>
+   <section class="card"><div class="field"><label for="tn">Test name</label><input type="text" id="tn" value="Unit 4: Plate tectonics"></div>
+    <div class="lbl" style="display:flex;justify-content:space-between"><span>Questions from <b>Plate tectonics</b> (set)</span><button class="b sm" data-note="Opens Choose a set">Change set</button></div>
+    <div style="margin-top:6px">${QS.map((q, i) => `<div class="qrow"><span class="grab" aria-hidden="true">${ic('grab')}</span><span class="n">${i + 1}</span><div class="t">${q.t}<small>${q.auto ? 'Scores itself' : 'You score it'}</small></div><span class="chip chipcol ${q.auto ? 'good' : 'pri'}">${q.k}</span><label class="pts"><input value="${q.p}" aria-label="Points for question ${i + 1}"> pts</label></div>`).join('')}</div>
+    <div class="tot">Total <span>${TOTAL}</span> points</div></section>
+   <section class="card" style="margin-top:16px"><h3 style="font-size:var(--fs-xl);margin-bottom:6px">Using this with a Google Form</h3>
+    <p class="mut" style="margin:0 0 10px;font-size:var(--fs-sm)">Paste this at the end of your Form so students know where Part B is.</p>
+    <div class="snippet"><b>Part B: whiteboard questions.</b> Go to <span class="code">your-draw-it-out-address</span> on your Chromebook. Pick your hour's code: <b>1st Hour R4MT · 3rd Hour H9FM · 5th Hour K2QX</b>. Choose your own name.</div>
+    <div style="margin-top:10px"><button class="b sm" data-note="Copied">Copy text</button></div></section></div>
+   <aside><section class="card"><h3 style="font-size:var(--fs-xl);margin-bottom:10px">Hours taking it</h3>
+    <div class="hours">${HOURS.map((x, i) => `<label class="hopt"><input type="checkbox" data-h="${i}" ${h[i] ? 'checked' : ''}> ${x.n} <span class="mut" style="font-weight:500">${x.total} students</span><span class="code">${x.code}</span></label>`).join('')}</div>
+    <div class="callout good" style="margin-top:12px">${ic('check')}<div>Each hour is its own class, so each keeps its own class list and code. Emails come from the class list on this computer.</div></div></section>
+   <section class="card" style="margin-top:16px"><h3 style="font-size:var(--fs-xl);margin-bottom:4px">Rules</h3>
+    ${[['Students go at their own pace', 'They move between questions freely until they hand in.', 1, 0], ['Time limit: 40 minutes', 'Everyone sees the same clock. Add extra minutes for one student later.', 1, 0], ['Lock a name once someone joins', 'A second device cannot join as the same student until you release it.', 1, 0], ['Show students their score', 'Off. You can release scores and comments after grading.', 0, 0], ['Team points, Pulse, reveal, projector', 'Off in tests so nothing leaks.', 0, 1]].map(r => `<div class="sw"><button class="tog" role="switch" aria-checked="${!!r[2]}" ${r[3] ? 'disabled' : ''} aria-label="${r[0]}"></button><div><b>${r[0]}</b><p>${r[1]}</p></div></div>`).join('')}</section></aside></div>`;
+}
+
+function monitor() {
+  const H = HOURS[S.hour], pill = {
+    done: t => `<span class="chip good">${ic('check')} Handed in ${t}</span>`, working: () => '<span class="chip pri">Working</span>',
+    none: () => '<span class="chip">Not joined</span>', two: () => '<span class="chip bad">Name used on 2 devices</span>' };
+  const cnt = k => ROSTER.filter(r => r[2] === k).length;
+  return `<div class="crumb"><button data-go="tests">Tests</button> › Unit 4: Plate tectonics</div>
+  <div class="head"><div><h1>Live monitor</h1><p class="mut">Test open · 22 minutes left · saved on this computer as answers arrive</p></div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b" data-note="+5 minutes for everyone">+5 min for all</button><button class="b danger" data-note="Collects every answer and closes the test">End test</button></div></div>
+  <div class="tabsub" role="tablist">${HOURS.map((x, i) => `<button role="tab" data-hr="${i}" aria-selected="${S.hour === i}">${x.n}</button>`).join('')}</div>
+  <div class="statrow"><div class="stat"><b>${cnt('done')}</b><span>handed in</span></div><div class="stat"><b>${cnt('working')}</b><span>working</span></div><div class="stat"><b>${cnt('none')}</b><span>not joined</span></div><div class="stat"><b>${cnt('two')}</b><span>need a look</span></div></div>
+  <div class="callout warn" style="margin-bottom:14px">${ic('lock')}<div><b>Eli S.</b> joined on two devices. The second one is on hold. <button class="b sm" data-note="Name released. Eli can sign in again on one device.">Release name</button></div></div>
+  <div class="ov"><table class="t"><thead><tr><th>Student</th><th>Status</th><th class="num">Questions answered</th><th class="num">Extra time</th><th></th></tr></thead><tbody>
+  ${ROSTER.map(r => `<tr><td class="who">${r[0]}</td><td>${pill[r[2]](r[3])}</td><td class="num">${r[4]} of ${QS.length}</td><td class="num">${r[5] ? '+' + r[5] + ' min' : '<span class="mut">None</span>'}</td>
+   <td style="text-align:right">${r[2] === 'done' ? `<button class="b sm" data-note="${r[0]} can work again. Their answers are kept.">Reopen</button>` : `<button class="b sm" data-note="Added 10 minutes for ${r[0]}">+10 min</button>`}</td></tr>`).join('')}</tbody></table></div>
+  <p class="annot">Showing 12 of ${H.total} students. Names appear only on your computer. The server only knows anonymous ids.</p>`;
+}
+
+function student() {
+  const open = S.hand;
+  return `<div class="annot" style="text-align:center;margin:0 0 12px">What a student sees on a Chromebook. Compare with the live class screen: no team name, no Pulse buttons, no reveal. <button class="b sm" data-hand="1">Show “Hand in” step</button></div>
+  <div class="win"><div class="sq"><div class="qt"><small>Question 3 of 6 · 4 points</small>Draw a cross-section of Earth and <b>label the four layers</b>: crust, mantle, outer core, inner core.</div>
+   <div class="tm"><span class="pill">${ic('clock')} 22:10 left</span><span class="saved">${ic('check')} Saved</span></div></div>
+   <div class="smid"><div class="rail">${[['pen', 'Pen'], ['eraser', 'Eraser'], ['text', 'Text'], ['hand', 'Move']].map((t, i) => `<button class="tool" aria-pressed="${i === 0}">${ic(t[0])}<span>${t[1]}</span></button>`).join('')}</div>
+    <div class="paperw"><div class="paper">${earth(0)}</div></div></div>
+   <div class="sbar"><div class="qnav" aria-label="Questions"><button class="b sm" aria-label="Previous question">‹ Back</button>
+    ${[1, 2, 3, 4, 5, 6].map(n => `<span class="qn ${n === 3 ? 'cur' : n < 3 ? 'done' : n === 5 ? 'flag' : ''}" title="${n === 5 ? 'Not answered yet' : ''}">${n}</span>`).join('')}<button class="b sm" aria-label="Next question">Next ›</button></div>
+    <span style="flex:1"></span><span class="mut" style="font-size:var(--fs-sm)">1 question not answered</span><button class="b pri" data-hand="1">Hand in</button></div>
+   ${open ? `<div class="scrim"><div class="dlg" role="dialog" aria-label="Hand in your test"><h2>Hand in your test?</h2><p style="margin:0">You have <b>1 question not answered</b> (question 5). After you hand in you cannot change your answers.</p><div class="acts"><button class="b" data-hand="0">Keep working</button><button class="b pri" data-hand="0" data-note="Handed in. Your teacher has your answers.">Hand in</button></div></div></div>` : ''}</div>`;
+}
+
+function grade() {
+  const q = QS[S.gq], cur = S.sc;
+  const un = cur.filter(x => x == null).length, order = cur.map((_, i) => i).sort((a, b) => (cur[a] == null ? 0 : 1) - (cur[b] == null ? 0 : 1) || a - b);
+  return `<div class="crumb"><button data-go="tests">Tests</button> › <button data-go="monitor">Unit 4: Plate tectonics</button> › Grade</div>
+  <div class="head"><div><h1>Grade</h1><p class="mut">One question at a time across the whole hour. Sort and Place It questions score themselves.</p></div>
+   <div class="tabsub" style="margin:0;border:0">${HOURS.slice(0, 2).map((x, i) => `<button role="tab" data-hr="${i}" aria-selected="${S.hour === i}">${x.n}</button>`).join('')}</div></div>
+  <div class="gwrap"><aside class="card"><div class="lbl" style="margin-bottom:6px">Questions</div><div class="qlist">${QS.map((x, i) => `<button data-gq="${i}" aria-current="${S.gq === i}"><span>${i + 1}</span><span style="flex:1">${x.k}</span>${x.auto ? '<span class="chip good">Auto</span>' : (i === S.gq ? (un ? `<span class="chip warn">${un} left</span>` : '<span class="chip good">Done</span>') : '<span class="chip warn">26 left</span>')}</button>`).join('')}</div>
+    <div class="callout info" style="margin-top:12px"><div>Press <span class="kbd">0</span>–<span class="kbd">4</span> to score the highlighted drawing, <span class="kbd">→</span> for the next.</div></div></aside>
+   <div><section class="card" style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><h3 style="font-size:var(--fs-lg)">Question ${S.gq + 1}</h3><p style="margin:4px 0 0">${q.t}</p></div><span class="chip ${un ? 'warn' : 'good'}">${26 - un} of 26 scored</span></div>
+     <ul class="rub" style="margin:10px 0 0;padding-left:18px"><li><b>4</b> all four layers, in order, labeled</li><li><b>3</b> four layers, one label missing or wrong</li><li><b>2</b> three layers or labels missing</li><li><b>1</b> a circle with little else · <b>0</b> blank</li></ul></section>
+    <p class="annot" style="margin:0 0 8px">Showing 8 of 26 drawings. Unscored ones come first.</p><div class="draws">${order.map(i => { const s = cur[i]; return `<article class="dc ${s == null ? 'un' : ''}"><div class="pic">${earth(QUAL[i])}</div><div class="meta"><b>${NAMES[i]}</b>${s == null ? '<span class="chip warn">Not scored</span>' : ''}</div>
+      <div class="sc" role="group" aria-label="Score for ${NAMES[i]}">${[0, 1, 2, 3, 4].map(n => `<button data-sc="${i}:${n}" aria-pressed="${s === n}">${n}</button>`).join('')}</div>
+      <div class="cm"><input placeholder="Comment (optional)" aria-label="Comment for ${NAMES[i]}" value="${i === 2 ? 'Label the inner core.' : ''}"></div></article>`; }).join('')}</div></div></div>`;
+}
+
+function exportS() {
+  const rows = [['a.m@example.org', 'Ava M.', 6, 4, 4, 3, 4, 4, 25, 25, 'Yes', 0], ['b.t@example.org', 'Ben T.', 5, 3, 3, 3, 3, 3, 20, 25, 'Yes', 0], ['c.r@example.org', 'Chloe R.', 4, 3, '', 2, 2, 3, 14, 25, 'Yes', 1], ['d.p@example.org', 'Dev P.', 6, 4, 4, 3, 4, 4, 25, 25, 'Yes', 0], ['h.w@example.org', 'Hana W.', '', '', '', '', '', '', '', 25, 'No', 0]];
+  const fm = S.fmt;
+  return `<div class="crumb"><button data-go="tests">Tests</button> › <button data-go="monitor">Unit 4: Plate tectonics</button> › Export</div>
+  <div class="head"><div><h1>Export scores</h1><p class="mut">Built on this computer from your class list. Student names and emails never go to the server.</p></div></div>
+  <div class="cols2"><div><section class="card"><div class="field"><span class="lbl">Hours</span><div class="mseg" style="align-self:flex-start;border-color:var(--c-control)" id="exh">${['All three hours', '1st Hour', '3rd Hour', '5th Hour'].map((x, i) => `<button ${i ? '' : 'aria-pressed="true"'}>${x}</button>`).join('')}</div></div>
+    <div class="field"><span class="lbl">Format</span>${[['merge', 'Merge Sheet format', 'For the merge Sheet’s DIO tab. Email first, one column per question.'], ['generic', 'Gradebook (simple)', 'Name, email, total, possible, percent. Paste into any gradebook.'], ['custom', 'Custom columns…', 'Pick and order the columns to match your gradebook’s import.']].map(f => `<label class="hopt" style="min-height:56px"><input type="radio" name="fmt" data-fmt="${f[0]}" ${fm === f[0] ? 'checked' : ''}><span><b>${f[1]}</b><br><span class="mut" style="font-weight:500;font-size:var(--fs-sm)">${f[2]}</span></span></label>`).join('')}</div>
+    <div class="callout warn">${ic('info')}<div><b>Check before you export:</b><br>• <b>1 student</b> has a whiteboard question not scored yet (Chloe R., question 3).<br>• <b>2 students</b> have not handed in (Hana W. and one more).<br>Unscored questions export as blank, never as 0.</div></div>
+    <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="b pri" data-note="Saved unit-4-plate-tectonics-merge.csv">${ic('dl')} Save scores (CSV)</button><button class="b" data-go="grade">Go finish scoring</button></div></section></div>
+   <aside><section class="card"><h3 style="font-size:var(--fs-xl);margin-bottom:6px">Class list for the Roster tab</h3><p class="mut" style="margin:0 0 12px;font-size:var(--fs-sm)">Name, email and hour for every student, so the Sheet knows who should appear. Do this once per class.</p><button class="b" data-note="Saved class-list.csv (Name, Email, Hour)">${ic('dl')} Save class list (CSV)</button></section>
+   <section class="card" style="margin-top:16px"><h3 style="font-size:var(--fs-xl);margin-bottom:6px">Then</h3><ol style="margin:0;padding-left:20px;line-height:1.7"><li>Open your merge Sheet.</li><li>Paste scores into <b>DIO</b>, class list into <b>Roster</b>.</li><li>Check <b>Checks</b>, then copy <b>Gradebook</b>.</li></ol></section></aside></div>
+  <div class="sech"><h2>Preview</h2><span class="mut" style="font-size:var(--fs-sm)">${fm === 'merge' ? 'Merge Sheet format' : fm === 'generic' ? 'Gradebook (simple)' : 'Custom'} · first 5 rows</span></div>
+  <div class="ov"><table class="t"><thead>${fm === 'merge' ? `<tr><th>Email</th><th>Name</th>${[1, 2, 3, 4, 5, 6].map(n => `<th class="num">Q${n}</th>`).join('')}<th class="num">Part B points</th><th class="num">Part B possible</th><th>Handed in</th><th class="num">Unscored</th></tr>` : `<tr><th>Name</th><th>Email</th><th class="num">Total</th><th class="num">Possible</th><th class="num">Percent</th></tr>`}</thead><tbody>
+  ${rows.map(r => fm === 'merge' ? `<tr><td>${r[0]}</td><td class="who">${r[1]}</td>${r.slice(2, 8).map(x => `<td class="num">${x}</td>`).join('')}<td class="num"><b>${r[8]}</b></td><td class="num">${r[9]}</td><td>${r[10]}</td><td class="num">${r[11] ? `<span class="chip warn">${r[11]}</span>` : 0}</td></tr>` : `<tr><td class="who">${r[1]}</td><td>${r[0]}</td><td class="num">${r[8]}</td><td class="num">${r[9]}</td><td class="num">${r[8] === '' ? '' : Math.round(100 * r[8] / r[9]) + '%'}</td></tr>`).join('')}</tbody></table></div>`;
+}
+
+function sheet() {
+  const T = S.sheet, tabs = [['setup', 'Setup', 1], ['forms', 'Form Responses', 0], ['dio', 'DIO', 0], ['roster', 'Roster', 0], ['combined', 'Combined', 1], ['hour', 'By hour', 1], ['checks', 'Checks', 1], ['gb', 'Gradebook', 1]];
+  const cols = n => 'ABCDEFGHIJKL'.slice(0, n).split('').map(c => `<th>${c}</th>`).join('');
+  const st = s => `<span class="st ${s[0]}">${s[1]}</span>`;
+  const R = [['Ava M.', '1st', 18, 25, 43, 50, 'ok', 'OK'], ['Ben T.', '1st', 16, 20, 36, 45, 'ok', 'OK'], ['Chloe R.', '3rd', 17, 14, 31, 50, 'chk', 'Part B not fully scored'], ['Dev P.', '3rd', 19, 25, 44, 50, 'ok', 'OK'], ['Hana W.', '3rd', 15, '', '', 50, 'miss', 'Missing Part B'], ['Jade N.', '3rd', 18, 22, 40, 50, 'chk', 'Check: 2 Forms responses, using latest'], ['Kai O.', '5th', '', '', '', 50, 'miss', 'Missing both']];
+  let body = '';
+  if (T === 'combined') body = `<div class="fx"><b>E2</b><span>=IFERROR(VALUE(REGEXEXTRACT(XLOOKUP(email, Forms!B:B, Forms!C:C, , 0, -1), "^[\\d.]+")), "")</span></div>
+   <table><thead><tr><th></th>${cols(8)}</tr><tr><th class="rn"></th>${['Name', 'Hour', 'Part A', 'Part B', 'Total', 'Possible', 'Percent', 'Status'].map(h => `<th class="h">${h}</th>`).join('')}</tr></thead><tbody>
+   ${R.map((r, i) => `<tr><td class="rn">${i + 2}</td><td><b>${r[0]}</b></td><td>${r[1]}</td><td class="num">${r[2]}</td><td class="num">${r[3]}</td><td class="num"><b>${r[4]}</b></td><td class="num">${r[5]}</td><td class="num">${r[4] === '' ? '' : Math.round(100 * r[4] / r[5]) + '%'}</td><td>${st([r[6], r[7]])}</td></tr>`).join('')}</tbody></table>`;
+  if (T === 'hour') body = `<table><thead><tr><th></th>${cols(7)}</tr><tr><th class="rn"></th>${['Hour', 'On roster', 'Complete', 'Missing a part', 'Not fully scored', 'Average', 'High / low'].map(h => `<th class="h">${h}</th>`).join('')}</tr></thead><tbody>
+   ${[['All', 80, 74, 4, 1, '82%', '100% / 48%'], ['1st Hour', 26, 26, 0, 0, '85%', '100% / 62%'], ['3rd Hour', 26, 22, 2, 1, '80%', '98% / 48%'], ['5th Hour', 28, 26, 2, 0, '81%', '99% / 55%']].map((r, i) => `<tr><td class="rn">${i + 2}</td>${r.map((x, j) => `<td class="${j ? 'num' : ''}">${j ? x : '<b>' + x + '</b>'}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  if (T === 'checks') body = `<div style="padding:12px 14px;font-weight:700;background:var(--c-warn-soft);color:var(--c-warn-strong);border-bottom:1px solid var(--c-warn-line)">74 of 80 students complete · 2 missing Part B · 2 missing Part A · 1 not fully scored · 1 retake</div>
+   <table><thead><tr><th></th>${cols(3)}</tr><tr><th class="rn"></th><th class="h">Emails in Forms but not on Roster</th><th class="h">Emails in DIO but not on Roster</th><th class="h">More than one Forms response</th></tr></thead><tbody>
+   <tr><td class="rn">2</td><td>m.garcia@example.org</td><td><span class="mut">none</span></td><td>j.n@example.org (2)</td></tr><tr><td class="rn">3</td><td><span class="mut"></span></td><td></td><td></td></tr></tbody></table>`;
+  if (T === 'gb') body = `<div style="padding:8px 14px;border-bottom:1px solid var(--c-line);font-size:13px;background:var(--c-primary-soft)">Showing <b>3rd Hour</b> (Setup → Hour to show). Rows not OK are blank so nothing incomplete is pasted.</div>
+   <table><thead><tr><th></th>${cols(5)}</tr><tr><th class="rn"></th>${['Name', 'Email', 'Total', 'Possible', 'Percent'].map(h => `<th class="h">${h}</th>`).join('')}</tr></thead><tbody>
+   ${R.filter(r => r[1] === '3rd').map((r, i) => `<tr><td class="rn">${i + 2}</td><td><b>${r[0]}</b></td><td>${r[0][0].toLowerCase()}.${r[0].split(' ')[1][0].toLowerCase()}@example.org</td><td class="num">${r[6] === 'ok' || r[6] === 'chk' && r[7].startsWith('Check') ? r[4] : ''}</td><td class="num">${r[6] === 'ok' || r[7].startsWith('Check') ? r[5] : ''}</td><td class="num">${r[6] === 'ok' || r[7].startsWith('Check') ? Math.round(100 * r[4] / r[5]) + '%' : ''}</td></tr>`).join('')}</tbody></table>`;
+  if (T === 'setup') body = `<table><thead><tr><th></th>${cols(2)}</tr></thead><tbody>${[['Test name', 'Unit 4: Plate tectonics'], ['Forms email column / score column', 'B / C'], ['Part A points possible', 'from the Forms score (25)'], ['Part B points possible', 'from the Draw It Out export (25)'], ['Gradebook out of', '50   (0 = leave as points added together)'], ['Weights A / B', 'none: points are added'], ['Missing part counts as', 'Blank   (or Zero)'], ['Hour to show', '3rd Hour  ▾']].map((r, i) => `<tr><td class="rn">${i + 1}</td><td><b>${r[0]}</b></td><td>${r[1]}</td></tr>`).join('')}</tbody></table>`;
+  if (['forms', 'dio', 'roster'].includes(T)) body = `<div style="padding:30px;text-align:center" class="mut"><b>${{ forms: 'Form Responses', dio: 'DIO', roster: 'Roster' }[T]}</b> is a plain data tab.<br>${{ forms: 'The Google Form fills it in by itself.', dio: 'Paste the Draw It Out scores export here, one hour after another.', roster: 'Paste the class list export here: Name, Email, Hour.' }[T]}</div>`;
+  return `<div class="head"><div><h1>The merge Sheet</h1><p class="mut">A Google Sheet you copy once per test. You paste two files in; it matches students by email and gives you one score each.</p></div></div>
+  <div class="sheet"><div class="ttl"><i></i><span>Unit 4: Plate tectonics · merge Sheet</span></div>${body}
+   <div class="tabsbar" role="tablist">${tabs.map(t => `<button role="tab" data-sh="${t[0]}" aria-selected="${T === t[0]}" class="${t[2] ? '' : 'dim'}">${t[1]}</button>`).join('')}</div></div>
+  <p class="annot">Grey tabs are data you paste or the Form fills in. Dark tabs do the work. This is a picture of the design, not a working Sheet yet.</p>`;
+}
+
+const SCREENS = { tests, setup, monitor, student, grade, export: exportS, sheet };
+function render() {
+  $('#main').innerHTML = SCREENS[S.screen]();
+  $$('#mscreen button').forEach(b => b.setAttribute('aria-pressed', b.dataset.s === S.screen));
+  $('#tb').hidden = S.screen === 'student';
+}
+let tt; const note = m => { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => (t.hidden = true), 2600); };
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-s],[data-go],[data-note],[data-hr],[data-hand],[data-gq],[data-sc],[data-sh],[data-fmt],.tog,[data-h]');
+  if (!t) return;
+  if (t.matches('.tog')) { if (!t.disabled) t.setAttribute('aria-checked', t.getAttribute('aria-checked') !== 'true'); return; }
+  if (t.dataset.h) { S.setupHours[+t.dataset.h] = t.checked ? 1 : 0; return; }
+  if (t.dataset.s) S.screen = t.dataset.s;
+  else if (t.dataset.go) S.screen = t.dataset.go;
+  else if (t.dataset.hr) S.hour = +t.dataset.hr;
+  else if (t.dataset.hand != null) S.hand = t.dataset.hand === '1';
+  else if (t.dataset.gq) S.gq = +t.dataset.gq;
+  else if (t.dataset.sc) { const [i, n] = t.dataset.sc.split(':').map(Number); S.sc[i] = S.sc[i] === n ? null : n; }
+  else if (t.dataset.sh) S.sheet = t.dataset.sh;
+  else if (t.dataset.fmt) S.fmt = t.dataset.fmt;
+  if (t.dataset.note) note(t.dataset.note);
+  if (!t.matches('[data-fmt]') || true) render();
+});
+render();
+</script>
+</body>
+</html>
