@@ -6,8 +6,8 @@
 <title>Tests mock-up</title>
 <link rel="stylesheet" href="../public/tokens.css">
 <style>
-/* Mock-up of the proposed Tests feature (see ASSESSMENT_PLAN.md): a Tests tab on Today, test setup, a live monitor,
-   the student test view, grading one question across the class, the export, and the merge Sheet.
+/* Mock-up of the proposed Tests feature (see ASSESSMENT_PLAN.md): a Tests tab and a Gradebook tab on Today, test setup, a live monitor,
+   the student test view, grading one question across the class, the gradebook, and one student's page.
    Colours and sizes come from public/tokens.css. Fonts are the app's own files by relative path. Nothing is fetched from another site.
    All names and emails are made up. Everything in .mock is a mock-up control, not part of the design. */
 @font-face{font-family:'Figtree';font-weight:400 800;src:url(../public/fonts/figtree-latin-wght-normal.woff2) format('woff2')}
@@ -187,27 +187,25 @@ table.t td.num,table.t th.num{text-align:right;font-variant-numeric:tabular-nums
 .cm input{width:100%;min-height:36px;border:1px solid var(--c-line-2);border-radius:var(--r-sm);padding:0 8px;font-size:var(--fs-sm)}
 .kbd{display:inline-block;border:1px solid var(--c-control);border-bottom-width:2px;border-radius:5px;padding:0 6px;font-weight:700;font-size:var(--fs-xs);background:#fff}
 
-/* faux spreadsheet */
-.sheet{background:#fff;border:1px solid var(--c-line-2);border-radius:var(--r-lg);overflow:hidden;box-shadow:var(--sh-1)}
-.sheet .ttl{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--c-line);font-weight:700}
-.sheet .ttl i{width:22px;height:28px;border-radius:3px;background:var(--c-good);display:block}
-.sheet .fx{display:flex;gap:10px;padding:6px 14px;border-bottom:1px solid var(--c-line);font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;background:var(--c-surface-2);color:var(--c-ink-2);overflow-x:auto;white-space:nowrap}
-.sheet table{border-collapse:collapse;width:100%;font-size:13px}
-.sheet th{background:var(--c-surface-2);color:var(--c-muted);font-weight:600;border:1px solid var(--c-line);padding:4px 8px;text-align:center}
-.sheet th.h{background:var(--c-fill);color:var(--c-ink);font-weight:800;text-align:left}
-.sheet td{border:1px solid var(--c-line);padding:4px 8px;white-space:nowrap}
-.sheet td.rn{background:var(--c-surface-2);color:var(--c-muted);text-align:center;width:34px}
-.sheet td.num{text-align:right;font-variant-numeric:tabular-nums}
-.st{display:inline-block;padding:1px 8px;border-radius:4px;font-weight:700;font-size:12px}
-.st.ok{background:var(--c-good-soft);color:var(--c-good-strong)}
-.st.chk{background:var(--c-warn-soft);color:var(--c-warn-strong)}
-.st.miss{background:var(--c-bad-soft);color:var(--c-bad-strong)}
-.sheet .tabsbar{display:flex;gap:2px;background:var(--c-surface-2);border-top:1px solid var(--c-line);padding:0 8px;overflow-x:auto}
-.sheet .tabsbar button{border:0;background:none;padding:9px 12px;font-size:13px;font-weight:600;color:var(--c-ink-2);border-top:3px solid transparent;white-space:nowrap}
-.sheet .tabsbar button[aria-selected=true]{background:#fff;color:var(--c-ink);border-top-color:var(--c-good)}
-.sheet .tabsbar button.dim{color:var(--c-muted);font-weight:500}
+/* gradebook */
+.gb td.sc2{white-space:nowrap}
+.gb .big{font-weight:800}
+.gb .pct{color:var(--c-muted);font-weight:500;margin-left:6px}
+.gb th.grp{background:var(--c-fill);text-align:center;border-left:1px solid var(--c-line-2)}
+.gb td.sep,.gb th.sep{border-left:1px solid var(--c-line-2)}
+.gb tr.avg td{background:var(--c-surface-2);font-weight:700}
+.gb .typed{display:inline-block;min-width:64px;padding:4px 10px;border:1px dashed var(--c-control);border-radius:var(--r-sm);background:#fff;text-align:right;font-variant-numeric:tabular-nums}
+.gb tbody tr.row{cursor:pointer}
+.gb tbody tr.row:hover td{background:var(--c-primary-soft)}
+.sbig{font-family:var(--font-display);font-size:var(--fs-4xl);line-height:1}
+.qline{display:grid;grid-template-columns:28px minmax(0,1fr) auto 90px;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--c-line)}
+.qline:first-child{border-top:0}
+.qline .n{font-weight:800;color:var(--c-muted)}
+.qline .th{width:96px;aspect-ratio:4/3;border:1px solid var(--c-line);border-radius:var(--r-sm);overflow:hidden;background:#fff}
+.qline .th svg{width:100%;height:100%;display:block}
+.qline .cmt{font-size:var(--fs-sm);color:var(--c-ink-2);margin-top:2px}
+.pcol{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap}
 .annot{font-size:var(--fs-sm);color:var(--c-muted);margin:10px 2px}
-
 .toast{position:fixed;left:50%;top:76px;transform:translateX(-50%);background:var(--c-dark);color:#fff;border:2px solid #fff;border-radius:var(--r-lg);padding:10px 18px;font-weight:600;box-shadow:var(--sh-2);z-index:40}
 @media(max-width:700px){.tb{flex-wrap:wrap;gap:6px 12px;padding-block:8px;min-height:0}.tabs{order:3;width:100%;overflow-x:auto;min-height:48px}.tabs button{padding:0 14px;white-space:nowrap}main{padding:20px 16px 8px}.gut{padding-left:16px;padding-right:16px}.head h1{font-size:var(--fs-3xl)}.grid{grid-template-columns:1fr}.qrow{grid-template-columns:24px minmax(0,1fr) 90px}.qrow .grab,.qrow .chipcol{display:none}}
 </style>
@@ -221,8 +219,8 @@ table.t td.num,table.t th.num{text-align:right;font-variant-numeric:tabular-nums
   <button data-s="monitor">3 Live monitor</button>
   <button data-s="student">4 Student view</button>
   <button data-s="grade">5 Grade</button>
-  <button data-s="export">6 Export</button>
-  <button data-s="sheet">7 Merge Sheet</button>
+  <button data-s="gb">6 Gradebook</button>
+  <button data-s="stu">7 One student</button>
  </span>
 </div>
 
@@ -231,6 +229,7 @@ table.t td.num,table.t th.num{text-align:right;font-variant-numeric:tabular-nums
  <nav class="tabs" role="tablist" aria-label="Sections">
   <button role="tab" data-note="Classes tab, unchanged" aria-selected="false">Classes</button>
   <button role="tab" data-go="tests" aria-selected="true">Tests<span class="newdot">New</span></button>
+  <button role="tab" data-go="gb" aria-selected="false">Gradebook<span class="newdot">New</span></button>
   <button role="tab" data-note="Dashboard tab, unchanged" aria-selected="false">Dashboard</button>
   <button role="tab" data-note="Question sets tab, unchanged" aria-selected="false">Question sets</button>
   <button role="tab" data-note="Teams tab, unchanged" aria-selected="false">Teams</button>
@@ -278,19 +277,19 @@ function earth(v) {
 const QUAL = [0, 1, 0, 2, 1, 3, 0, 1];
 
 /* ---------- state ---------- */
-let S = { screen: 'tests', hour: 1, sheet: 'combined', hand: false, sc: [4, 3, null, 4, 2, 1, 4, 4], gq: 2, fmt: 'merge', setupHours: [1, 1, 0] };
+let S = { screen: 'tests', hour: 1, hand: false, sc: [4, 3, null, 4, 2, 1, 4, 4], gq: 2, setupHours: [1, 1, 0], stu: 'Ben T.' };
 
 /* ---------- screens ---------- */
 function tests() {
-  return `<div class="head"><div><h1>Tests</h1><p class="mut">Self-paced, scored question sets. Your gradebook file comes out of here.</p></div>
+  return `<div class="head"><div><h1>Tests</h1><p class="mut">Self-paced, scored question sets. Finished scores collect in the Gradebook.</p></div>
    <button class="b pri" data-go="setup">${ic('plus')} New test</button></div>
   <div class="grid">
    <article class="card test"><div class="top"><div><h3>Unit 4: Plate tectonics</h3><div class="mut" style="font-size:var(--fs-sm)">${QS.length} questions · ${TOTAL} points · Part B of a Google Form test</div></div><span class="chip warn">Grading: 1 left</span></div>
     ${HOURS.map((h, i) => `<div class="hr"><span class="nm">${h.n}</span><span class="meter ${h.done < h.total ? 'amber' : ''}" style="--w:${Math.round(100 * h.done / h.total)}%"><i></i></span><span>${h.done}/${h.total} in</span></div>`).join('')}
-    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b sm" data-go="monitor">Open monitor</button><button class="b sm" data-go="grade">Grade</button><button class="b sm pri" data-go="export">${ic('dl')} Export scores</button></div></article>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b sm" data-go="monitor">Open monitor</button><button class="b sm" data-go="grade">Grade</button><button class="b sm pri" data-go="gb">Open in Gradebook</button></div></article>
    <article class="card test"><div class="top"><div><h3>Layers quiz (practice)</h3><div class="mut" style="font-size:var(--fs-sm)">4 questions · 12 points · Draw It Out only</div></div><span class="chip good">All graded</span></div>
     <div class="hr"><span class="nm">3rd Hour</span><span class="meter" style="--w:100%"><i></i></span><span>26/26 in</span></div>
-    <div style="display:flex;gap:8px"><button class="b sm">Open monitor</button><button class="b sm pri">${ic('dl')} Export scores</button></div></article>
+    <div style="display:flex;gap:8px"><button class="b sm">Open monitor</button><button class="b sm pri" data-go="gb">Open in Gradebook</button></div></article>
    <button class="newc" data-go="setup">${ic('plus')}<span>New test</span><span class="mut" style="font-weight:500;font-size:var(--fs-sm)">Start from any question set</span></button></div>
   <div class="callout info" style="margin-top:20px">${ic('info')}<div><b>Live class and tests stay separate.</b> Classes keep their team points, Pulse and projector for lessons. A test turns those off, so a quiz never gives out team points by accident.</div></div>`;
 }
@@ -304,13 +303,13 @@ function setup() {
     <div class="lbl" style="display:flex;justify-content:space-between"><span>Questions from <b>Plate tectonics</b> (set)</span><button class="b sm" data-note="Opens Choose a set">Change set</button></div>
     <div style="margin-top:6px">${QS.map((q, i) => `<div class="qrow"><span class="grab" aria-hidden="true">${ic('grab')}</span><span class="n">${i + 1}</span><div class="t">${q.t}<small>${q.auto ? 'Scores itself' : 'You score it'}</small></div><span class="chip chipcol ${q.auto ? 'good' : 'pri'}">${q.k}</span><label class="pts"><input value="${q.p}" aria-label="Points for question ${i + 1}"> pts</label></div>`).join('')}</div>
     <div class="tot">Total <span>${TOTAL}</span> points</div></section>
-   <section class="card" style="margin-top:16px"><h3 style="font-size:var(--fs-xl);margin-bottom:6px">Using this with a Google Form</h3>
-    <p class="mut" style="margin:0 0 10px;font-size:var(--fs-sm)">Paste this at the end of your Form so students know where Part B is.</p>
+   <section class="card" style="margin-top:16px"><h3 style="font-size:var(--fs-xl);margin-bottom:6px">Part of a Google Form test? <span class="chip">Optional</span></h3>
+    <p class="mut" style="margin:0 0 10px;font-size:var(--fs-sm)">Paste this at the end of your Form so students know where Part B is. Add the Form score in the Gradebook afterwards.</p>
     <div class="snippet"><b>Part B: whiteboard questions.</b> Go to <span class="code">your-draw-it-out-address</span> on your Chromebook. Pick your hour's code: <b>1st Hour R4MT · 3rd Hour H9FM · 5th Hour K2QX</b>. Choose your own name.</div>
     <div style="margin-top:10px"><button class="b sm" data-note="Copied">Copy text</button></div></section></div>
    <aside><section class="card"><h3 style="font-size:var(--fs-xl);margin-bottom:10px">Hours taking it</h3>
     <div class="hours">${HOURS.map((x, i) => `<label class="hopt"><input type="checkbox" data-h="${i}" ${h[i] ? 'checked' : ''}> ${x.n} <span class="mut" style="font-weight:500">${x.total} students</span><span class="code">${x.code}</span></label>`).join('')}</div>
-    <div class="callout good" style="margin-top:12px">${ic('check')}<div>Each hour is its own class, so each keeps its own class list and code. Emails come from the class list on this computer.</div></div></section>
+    <div class="callout good" style="margin-top:12px">${ic('check')}<div>Each hour is its own class, so each keeps its own class list and code. Scores are filed under each student in that class list, on this computer.</div></div></section>
    <section class="card" style="margin-top:16px"><h3 style="font-size:var(--fs-xl);margin-bottom:4px">Rules</h3>
     ${[['Students go at their own pace', 'They move between questions freely until they hand in.', 1, 0], ['Time limit: 40 minutes', 'Everyone sees the same clock. Add extra minutes for one student later.', 1, 0], ['Lock a name once someone joins', 'A second device cannot join as the same student until you release it.', 1, 0], ['Show students their score', 'Off. You can release scores and comments after grading.', 0, 0], ['Team points, Pulse, reveal, projector', 'Off in tests so nothing leaks.', 0, 1]].map(r => `<div class="sw"><button class="tog" role="switch" aria-checked="${!!r[2]}" ${r[3] ? 'disabled' : ''} aria-label="${r[0]}"></button><div><b>${r[0]}</b><p>${r[1]}</p></div></div>`).join('')}</section></aside></div>`;
 }
@@ -360,56 +359,52 @@ function grade() {
       <div class="cm"><input placeholder="Comment (optional)" aria-label="Comment for ${NAMES[i]}" value="${i === 2 ? 'Label the inner core.' : ''}"></div></article>`; }).join('')}</div></div></div>`;
 }
 
-function exportS() {
-  const rows = [['a.m@example.org', 'Ava M.', 6, 4, 4, 3, 4, 4, 25, 25, 'Yes', 0], ['b.t@example.org', 'Ben T.', 5, 3, 3, 3, 3, 3, 20, 25, 'Yes', 0], ['c.r@example.org', 'Chloe R.', 4, 3, '', 2, 2, 3, 14, 25, 'Yes', 1], ['d.p@example.org', 'Dev P.', 6, 4, 4, 3, 4, 4, 25, 25, 'Yes', 0], ['h.w@example.org', 'Hana W.', '', '', '', '', '', '', '', 25, 'No', 0]];
-  const fm = S.fmt;
-  return `<div class="crumb"><button data-go="tests">Tests</button> › <button data-go="monitor">Unit 4: Plate tectonics</button> › Export</div>
-  <div class="head"><div><h1>Export scores</h1><p class="mut">Built on this computer from your class list. Student names and emails never go to the server.</p></div></div>
-  <div class="cols2"><div><section class="card"><div class="field"><span class="lbl">Hours</span><div class="mseg" style="align-self:flex-start;border-color:var(--c-control)" id="exh">${['All three hours', '1st Hour', '3rd Hour', '5th Hour'].map((x, i) => `<button ${i ? '' : 'aria-pressed="true"'}>${x}</button>`).join('')}</div></div>
-    <div class="field"><span class="lbl">Format</span>${[['merge', 'Merge Sheet format', 'For the merge Sheet’s DIO tab. Email first, one column per question.'], ['generic', 'Gradebook (simple)', 'Name, email, total, possible, percent. Paste into any gradebook.'], ['custom', 'Custom columns…', 'Pick and order the columns to match your gradebook’s import.']].map(f => `<label class="hopt" style="min-height:56px"><input type="radio" name="fmt" data-fmt="${f[0]}" ${fm === f[0] ? 'checked' : ''}><span><b>${f[1]}</b><br><span class="mut" style="font-weight:500;font-size:var(--fs-sm)">${f[2]}</span></span></label>`).join('')}</div>
-    <div class="callout warn">${ic('info')}<div><b>Check before you export:</b><br>• <b>1 student</b> has a whiteboard question not scored yet (Chloe R., question 3).<br>• <b>2 students</b> have not handed in (Hana W. and one more).<br>Unscored questions export as blank, never as 0.</div></div>
-    <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="b pri" data-note="Saved unit-4-plate-tectonics-merge.csv">${ic('dl')} Save scores (CSV)</button><button class="b" data-go="grade">Go finish scoring</button></div></section></div>
-   <aside><section class="card"><h3 style="font-size:var(--fs-xl);margin-bottom:6px">Class list for the Roster tab</h3><p class="mut" style="margin:0 0 12px;font-size:var(--fs-sm)">Name, email and hour for every student, so the Sheet knows who should appear. Do this once per class.</p><button class="b" data-note="Saved class-list.csv (Name, Email, Hour)">${ic('dl')} Save class list (CSV)</button></section>
-   <section class="card" style="margin-top:16px"><h3 style="font-size:var(--fs-xl);margin-bottom:6px">Then</h3><ol style="margin:0;padding-left:20px;line-height:1.7"><li>Open your merge Sheet.</li><li>Paste scores into <b>DIO</b>, class list into <b>Roster</b>.</li><li>Check <b>Checks</b>, then copy <b>Gradebook</b>.</li></ol></section></aside></div>
-  <div class="sech"><h2>Preview</h2><span class="mut" style="font-size:var(--fs-sm)">${fm === 'merge' ? 'Merge Sheet format' : fm === 'generic' ? 'Gradebook (simple)' : 'Custom'} · first 5 rows</span></div>
-  <div class="ov"><table class="t"><thead>${fm === 'merge' ? `<tr><th>Email</th><th>Name</th>${[1, 2, 3, 4, 5, 6].map(n => `<th class="num">Q${n}</th>`).join('')}<th class="num">Part B points</th><th class="num">Part B possible</th><th>Handed in</th><th class="num">Unscored</th></tr>` : `<tr><th>Name</th><th>Email</th><th class="num">Total</th><th class="num">Possible</th><th class="num">Percent</th></tr>`}</thead><tbody>
-  ${rows.map(r => fm === 'merge' ? `<tr><td>${r[0]}</td><td class="who">${r[1]}</td>${r.slice(2, 8).map(x => `<td class="num">${x}</td>`).join('')}<td class="num"><b>${r[8]}</b></td><td class="num">${r[9]}</td><td>${r[10]}</td><td class="num">${r[11] ? `<span class="chip warn">${r[11]}</span>` : 0}</td></tr>` : `<tr><td class="who">${r[1]}</td><td>${r[0]}</td><td class="num">${r[8]}</td><td class="num">${r[9]}</td><td class="num">${r[8] === '' ? '' : Math.round(100 * r[8] / r[9]) + '%'}</td></tr>`).join('')}</tbody></table></div>`;
+const GB = [
+  ['Ava M.', '18', 25, 'ok', 12, 11], ['Ben T.', '16', 20, 'ok', 12, 9], ['Chloe R.', '17', 14, 'grading', 12, 12], ['Dev P.', '19', 25, 'ok', 12, 10],
+  ['Eli S.', '', '', 'prog', 12, 8], ['Fatima K.', '14', 18, 'ok', 12, 12], ['Gabe L.', '12', 11, 'ok', 12, 7], ['Hana W.', '15', '', 'none', 12, ''],
+  ['Isaac D.', '17', 23, 'ok', 12, 11], ['Jade N.', '18', 22, 'ok', 12, 12]];
+const pc = (a, b) => Math.round(100 * a / b) + '%';
+function gb() {
+  const hr = HOURS[S.hour].n;
+  const partB = r => r[3] === 'ok' ? `<span class="big">${r[2]}</span> / 25<span class="pct">${pc(r[2], 25)}</span>` : r[3] === 'grading' ? '<span class="chip warn">Grading: 1 left</span>' : r[3] === 'prog' ? '<span class="chip pri">Taking it now</span>' : '<span class="chip bad">Not handed in</span>';
+  const tot = r => r[3] === 'ok' && r[1] !== '' ? `<span class="big">${+r[1] + r[2]}</span> / 45<span class="pct">${pc(+r[1] + r[2], 45)}</span>` : '<span class="mut">—</span>';
+  const done = GB.filter(r => r[3] === 'ok');
+  const avgB = Math.round(done.reduce((a, r) => a + r[2], 0) / done.length * 10) / 10;
+  return `<div class="head"><div><h1>Gradebook</h1><p class="mut">Each student's finished scores, out of the points possible. Kept on this computer with your class list.</p></div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b" data-note="Paste two columns from your Forms results: name and score. They are matched here, on this computer.">Add Forms scores</button><button class="b pri" data-note="Copied 26 scores in class-list order, ready to paste into your school gradebook">Copy scores</button></div></div>
+  <div class="tabsub" role="tablist">${HOURS.map((x, i) => `<button role="tab" data-hr="${i}" aria-selected="${S.hour === i}">${x.n}</button>`).join('')}</div>
+  <div class="callout info" style="margin-bottom:14px">${ic('info')}<div>A score shows only when every question is graded, so you never read a half-finished number. <b>Copy scores</b> puts one test's column on the clipboard in class-list order, to paste into the school gradebook.</div></div>
+  <div class="ov"><table class="t gb"><thead><tr><th rowspan="2">Student</th><th class="grp sep" colspan="1">Layers quiz</th><th class="grp sep" colspan="3">Unit 4: Plate tectonics</th></tr>
+   <tr><th class="sep num">Score</th><th class="sep num">Part A (Forms)</th><th class="num">Part B (Draw It Out)</th><th class="num">Total</th></tr></thead><tbody>
+   ${GB.map(r => `<tr class="row" data-stu="${r[0]}" tabindex="0"><td class="who">${r[0]}</td><td class="sep num">${r[5] === '' ? '<span class="mut">—</span>' : `<span class="big">${r[5]}</span> / 12<span class="pct">${pc(r[5], 12)}</span>`}</td>
+    <td class="sep num">${r[1] === '' ? '<span class="typed mut">add</span>' : `<span class="typed">${r[1]}</span> / 20`}</td><td class="num">${partB(r)}</td><td class="num">${tot(r)}</td></tr>`).join('')}
+   <tr class="avg"><td>Class average (finished)</td><td class="sep num">${Math.round(GB.filter(r => r[5] !== '').reduce((a, r) => a + r[5], 0) / GB.filter(r => r[5] !== '').length * 10) / 10} / 12</td><td class="sep num">16.3 / 20</td><td class="num">${avgB} / 25</td><td class="num">—</td></tr></tbody></table></div>
+  <p class="annot">Showing 10 of 26 students in ${hr}. Click a student to see every question. Part A is typed in or pasted from your Google Form results, and is optional.</p>`;
 }
 
-function sheet() {
-  const T = S.sheet, tabs = [['setup', 'Setup', 1], ['forms', 'Form Responses', 0], ['dio', 'DIO', 0], ['roster', 'Roster', 0], ['combined', 'Combined', 1], ['hour', 'By hour', 1], ['checks', 'Checks', 1], ['gb', 'Gradebook', 1]];
-  const cols = n => 'ABCDEFGHIJKL'.slice(0, n).split('').map(c => `<th>${c}</th>`).join('');
-  const st = s => `<span class="st ${s[0]}">${s[1]}</span>`;
-  const R = [['Ava M.', '1st', 18, 25, 43, 50, 'ok', 'OK'], ['Ben T.', '1st', 16, 20, 36, 45, 'ok', 'OK'], ['Chloe R.', '3rd', 17, 14, 31, 50, 'chk', 'Part B not fully scored'], ['Dev P.', '3rd', 19, 25, 44, 50, 'ok', 'OK'], ['Hana W.', '3rd', 15, '', '', 50, 'miss', 'Missing Part B'], ['Jade N.', '3rd', 18, 22, 40, 50, 'chk', 'Check: 2 Forms responses, using latest'], ['Kai O.', '5th', '', '', '', 50, 'miss', 'Missing both']];
-  let body = '';
-  if (T === 'combined') body = `<div class="fx"><b>E2</b><span>=IFERROR(VALUE(REGEXEXTRACT(XLOOKUP(email, Forms!B:B, Forms!C:C, , 0, -1), "^[\\d.]+")), "")</span></div>
-   <table><thead><tr><th></th>${cols(8)}</tr><tr><th class="rn"></th>${['Name', 'Hour', 'Part A', 'Part B', 'Total', 'Possible', 'Percent', 'Status'].map(h => `<th class="h">${h}</th>`).join('')}</tr></thead><tbody>
-   ${R.map((r, i) => `<tr><td class="rn">${i + 2}</td><td><b>${r[0]}</b></td><td>${r[1]}</td><td class="num">${r[2]}</td><td class="num">${r[3]}</td><td class="num"><b>${r[4]}</b></td><td class="num">${r[5]}</td><td class="num">${r[4] === '' ? '' : Math.round(100 * r[4] / r[5]) + '%'}</td><td>${st([r[6], r[7]])}</td></tr>`).join('')}</tbody></table>`;
-  if (T === 'hour') body = `<table><thead><tr><th></th>${cols(7)}</tr><tr><th class="rn"></th>${['Hour', 'On roster', 'Complete', 'Missing a part', 'Not fully scored', 'Average', 'High / low'].map(h => `<th class="h">${h}</th>`).join('')}</tr></thead><tbody>
-   ${[['All', 80, 74, 4, 1, '82%', '100% / 48%'], ['1st Hour', 26, 26, 0, 0, '85%', '100% / 62%'], ['3rd Hour', 26, 22, 2, 1, '80%', '98% / 48%'], ['5th Hour', 28, 26, 2, 0, '81%', '99% / 55%']].map((r, i) => `<tr><td class="rn">${i + 2}</td>${r.map((x, j) => `<td class="${j ? 'num' : ''}">${j ? x : '<b>' + x + '</b>'}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
-  if (T === 'checks') body = `<div style="padding:12px 14px;font-weight:700;background:var(--c-warn-soft);color:var(--c-warn-strong);border-bottom:1px solid var(--c-warn-line)">74 of 80 students complete · 2 missing Part B · 2 missing Part A · 1 not fully scored · 1 retake</div>
-   <table><thead><tr><th></th>${cols(3)}</tr><tr><th class="rn"></th><th class="h">Emails in Forms but not on Roster</th><th class="h">Emails in DIO but not on Roster</th><th class="h">More than one Forms response</th></tr></thead><tbody>
-   <tr><td class="rn">2</td><td>m.garcia@example.org</td><td><span class="mut">none</span></td><td>j.n@example.org (2)</td></tr><tr><td class="rn">3</td><td><span class="mut"></span></td><td></td><td></td></tr></tbody></table>`;
-  if (T === 'gb') body = `<div style="padding:8px 14px;border-bottom:1px solid var(--c-line);font-size:13px;background:var(--c-primary-soft)">Showing <b>3rd Hour</b> (Setup → Hour to show). Rows not OK are blank so nothing incomplete is pasted.</div>
-   <table><thead><tr><th></th>${cols(5)}</tr><tr><th class="rn"></th>${['Name', 'Email', 'Total', 'Possible', 'Percent'].map(h => `<th class="h">${h}</th>`).join('')}</tr></thead><tbody>
-   ${R.filter(r => r[1] === '3rd').map((r, i) => `<tr><td class="rn">${i + 2}</td><td><b>${r[0]}</b></td><td>${r[0][0].toLowerCase()}.${r[0].split(' ')[1][0].toLowerCase()}@example.org</td><td class="num">${r[6] === 'ok' || r[6] === 'chk' && r[7].startsWith('Check') ? r[4] : ''}</td><td class="num">${r[6] === 'ok' || r[7].startsWith('Check') ? r[5] : ''}</td><td class="num">${r[6] === 'ok' || r[7].startsWith('Check') ? Math.round(100 * r[4] / r[5]) + '%' : ''}</td></tr>`).join('')}</tbody></table>`;
-  if (T === 'setup') body = `<table><thead><tr><th></th>${cols(2)}</tr></thead><tbody>${[['Test name', 'Unit 4: Plate tectonics'], ['Forms email column / score column', 'B / C'], ['Part A points possible', 'from the Forms score (25)'], ['Part B points possible', 'from the Draw It Out export (25)'], ['Gradebook out of', '50   (0 = leave as points added together)'], ['Weights A / B', 'none: points are added'], ['Missing part counts as', 'Blank   (or Zero)'], ['Hour to show', '3rd Hour  ▾']].map((r, i) => `<tr><td class="rn">${i + 1}</td><td><b>${r[0]}</b></td><td>${r[1]}</td></tr>`).join('')}</tbody></table>`;
-  if (['forms', 'dio', 'roster'].includes(T)) body = `<div style="padding:30px;text-align:center" class="mut"><b>${{ forms: 'Form Responses', dio: 'DIO', roster: 'Roster' }[T]}</b> is a plain data tab.<br>${{ forms: 'The Google Form fills it in by itself.', dio: 'Paste the Draw It Out scores export here, one hour after another.', roster: 'Paste the class list export here: Name, Email, Hour.' }[T]}</div>`;
-  return `<div class="head"><div><h1>The merge Sheet</h1><p class="mut">A Google Sheet you copy once per test. You paste two files in; it matches students by email and gives you one score each.</p></div></div>
-  <div class="sheet"><div class="ttl"><i></i><span>Unit 4: Plate tectonics · merge Sheet</span></div>${body}
-   <div class="tabsbar" role="tablist">${tabs.map(t => `<button role="tab" data-sh="${t[0]}" aria-selected="${T === t[0]}" class="${t[2] ? '' : 'dim'}">${t[1]}</button>`).join('')}</div></div>
-  <p class="annot">Grey tabs are data you paste or the Form fills in. Dark tabs do the work. This is a picture of the design, not a working Sheet yet.</p>`;
+function stu() {
+  const n = S.stu || 'Ben T.';
+  const L = [['Sort the rocks', 'Sort', 5, 6, 'Cards in the right lane: 5 of 6'], ['Seasons: move the pieces', 'Place It', 3, 4, 'Pieces in the right place: 3 of 4'], ['Draw Earth’s layers and label them', 'Draw', 3, 4, '', 1], ['Plate boundaries: move the arrows', 'Place It', 3, 3, 'Pieces in the right place: 3 of 3'], ['Draw how a volcano forms', 'Draw', 3, 4, 'Show where the plate melts.', 4], ['Sort the layers by material', 'Sort', 3, 4, 'Cards in the right lane: 3 of 4']];
+  return `<div class="crumb"><button data-go="gb">Gradebook</button> › 3rd Hour › ${n}</div>
+  <div class="head"><div><h1>${n}</h1><p class="mut">3rd Hour · all scores on this page are saved on this computer</p></div><div style="display:flex;gap:8px"><button class="b" data-note="Opens the previous student">‹ Previous</button><button class="b" data-note="Opens the next student">Next ›</button></div></div>
+  <div class="cols2"><div><section class="card"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap"><div><h3 style="font-size:var(--fs-xl)">Unit 4: Plate tectonics · Part B</h3><div class="mut" style="font-size:var(--fs-sm)">Handed in 8:10 · graded</div></div><div class="pcol"><span class="sbig">20 / 25</span><span class="chip good">80%</span></div></div>
+    <div style="margin-top:8px">${L.map((q, i) => `<div class="qline"><span class="n">${i + 1}</span><div><b>${q[0]}</b><div class="cmt">${q[1] === 'Draw' ? (q[4] ? 'Comment: ' + q[4] : '<span class="mut">No comment</span>') : q[4]}</div></div>${q[1] === 'Draw' ? `<div class="th">${earth(i === 2 ? 1 : 2)}</div>` : '<span></span>'}<span style="text-align:right"><b>${q[2]}</b> / ${q[3]}</span></div>`).join('')}</div></section></div>
+   <aside><section class="card"><h3 style="font-size:var(--fs-xl);margin-bottom:8px">All of ${n}'s scores</h3>
+    <table class="t" style="border:0"><tbody><tr><td>Unit 4 · Part A (Google Form)</td><td class="num"><b>16</b> / 20</td></tr><tr><td>Unit 4 · Part B (Draw It Out)</td><td class="num"><b>20</b> / 25</td></tr><tr><td><b>Unit 4 · total</b></td><td class="num"><b>36 / 45</b> · 80%</td></tr><tr><td>Layers quiz</td><td class="num"><b>9</b> / 12 · 75%</td></tr></tbody></table></section>
+   <section class="card" style="margin-top:16px"><h3 style="font-size:var(--fs-xl);margin-bottom:6px">Changing a score</h3><p class="mut" style="margin:0 0 10px;font-size:var(--fs-sm)">Change a Draw score or a comment, and the total updates everywhere. Reopening a test for this student takes it out of the Gradebook until graded again.</p><button class="b sm" data-go="grade">Open in Grade</button></section></aside></div>`;
 }
 
-const SCREENS = { tests, setup, monitor, student, grade, export: exportS, sheet };
+const SCREENS = { tests, setup, monitor, student, grade, gb, stu };
 function render() {
   $('#main').innerHTML = SCREENS[S.screen]();
   $$('#mscreen button').forEach(b => b.setAttribute('aria-pressed', b.dataset.s === S.screen));
   $('#tb').hidden = S.screen === 'student';
+  const tab = ['gb', 'stu'].includes(S.screen) ? 'gb' : 'tests';
+  $$('.tabs [data-go]').forEach(b => b.setAttribute('aria-selected', b.dataset.go === tab));
 }
 let tt; const note = m => { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => (t.hidden = true), 2600); };
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-s],[data-go],[data-note],[data-hr],[data-hand],[data-gq],[data-sc],[data-sh],[data-fmt],.tog,[data-h]');
+  const t = e.target.closest('[data-s],[data-go],[data-note],[data-hr],[data-hand],[data-gq],[data-sc],[data-stu],.tog,[data-h]');
   if (!t) return;
   if (t.matches('.tog')) { if (!t.disabled) t.setAttribute('aria-checked', t.getAttribute('aria-checked') !== 'true'); return; }
   if (t.dataset.h) { S.setupHours[+t.dataset.h] = t.checked ? 1 : 0; return; }
@@ -419,11 +414,11 @@ document.addEventListener('click', e => {
   else if (t.dataset.hand != null) S.hand = t.dataset.hand === '1';
   else if (t.dataset.gq) S.gq = +t.dataset.gq;
   else if (t.dataset.sc) { const [i, n] = t.dataset.sc.split(':').map(Number); S.sc[i] = S.sc[i] === n ? null : n; }
-  else if (t.dataset.sh) S.sheet = t.dataset.sh;
-  else if (t.dataset.fmt) S.fmt = t.dataset.fmt;
+  else if (t.dataset.stu) { S.stu = t.dataset.stu; S.screen = 'stu'; }
   if (t.dataset.note) note(t.dataset.note);
-  if (!t.matches('[data-fmt]') || true) render();
+  render();
 });
+document.addEventListener('keydown', e => { const r = e.target.closest && e.target.closest('[data-stu]'); if (r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); r.click(); } });
 render();
 </script>
 </body>
