@@ -1923,14 +1923,30 @@ await test('tests: a draw question waits for the teacher, then the score is rele
 
 await test('tests: a student with no drawing score yet is not shown a partial score', async () => {
   t2.send({ t: 'sort', p: { 1: 'A' } }); await sleep(40);
+  t2.clear(); t2.send({ t: 'tgo', i: 1 }); await t2.wait('joined'); t2.send(stroke(1)); await sleep(40);
   t2.clear(); th.send({ t: 'trelease', on: true }); t2.send({ t: 'tdone' }); const d = await t2.wait('tdone');
   assert.equal(d.test.score, null, 'Vic’s drawing is not scored yet'); assert.equal(d.test.waiting, true);
+});
+
+await test('tests: a blank drawing is worth zero without the teacher, so it never holds up a score', async () => {
+  const w = (await tjoin('Xia')); // joined after the test started and never touched the drawing
+  w.send({ t: 'sort', p: TSORT }); await w.wait('sorted'); w.clear(); w.send({ t: 'tdone' });
+  const d = await w.wait('tdone'); assert.deepEqual(d.test.score, { pts: 3, of: 8 }, 'sort 3 of 4, blank drawing 0 of 4');
+  th.clear(); th.send({ t: 'tget', q: 1 }); const g = await th.wait('tq'); const it = g.items.find(x => x.name === 'Xia'); assert.equal(it.answered, false); assert.equal(it.pts, 0);
 });
 
 await test('tests: a late joiner and a rejoining student land on the test', async () => {
   const late = await tjoin('Wes'); assert.ok(late.joined.test && late.joined.test.state === 'open' && late.joined.q.kind === 'sort');
   const again = client(); await again.ready; again.send({ t: 'join', code: TC, id: t1.joined.id, tok: t1.joined.tok, bw: 800, bh: 500, objs: [stroke(5).o], have: true });
   const j = await again.wait('joined'); assert.equal(j.test.done, true); assert.equal(j.test.cur, 1); assert.equal(j.objs.length, 1, 'the server keeps its own copy of the answer; a rejoining page cannot overwrite it during a test');
+});
+
+await test('tests: the teacher page and the student test strip are served, with the same strict headers and no inline handlers', async () => {
+  const r = await fetch('http://localhost:' + PORT + '/tests'); assert.equal(r.status, 200);
+  assert.equal(r.headers.get('x-frame-options'), 'DENY'); const csp = r.headers.get('content-security-policy'); assert.ok(csp && /default-src 'self'/.test(csp));
+  const html = await r.text(); assert.ok(/tests\.js/.test(html) && !/ on(click|change|input|submit|load|error)=/i.test(html) && !/<script(?![^>]*\bsrc\s*=)/i.test(html), 'only external scripts, so the CSP needs no exceptions');
+  for (const f of ['/tests.js', '/tests.css', '/teststu.js']) assert.equal((await fetch('http://localhost:' + PORT + f)).status, 200, f);
+  assert.match(fs.readFileSync('public/index.html', 'utf8'), /teststu\.js/, 'the student page loads the test strip');
 });
 
 console.log(pass + ' passed'); srv.kill();

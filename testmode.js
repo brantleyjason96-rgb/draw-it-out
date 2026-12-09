@@ -37,6 +37,7 @@ export function makeTests(d) {
       return { pts: r2(Q.pts * right / pieces.length), of: Q.pts, auto: true, right, total: pieces.length };
     }
     const sc = s.tsc && s.tsc[i];
+    if (!sc && !a.objs.length) return { pts: 0, of: Q.pts, auto: false, blank: true, c: '' }; // nothing drawn: worth nothing, so no one has to open it to say so
     return { pts: sc ? sc.p : null, of: Q.pts, auto: false, c: sc ? sc.c : '' };
   }
   function totalOf(t, s) {
@@ -66,7 +67,7 @@ export function makeTests(d) {
     const t = r.test;
     return {
       t: 'tstate',
-      test: { id: t.id, title: t.title, state: t.state, minutes: t.minutes, startedAt: t.startedAt, endsAt: t.endsAt, showScores: t.showScores, released: t.released, hasDraw: !autoOnly(t), qs: t.qs.map(q => ({ kind: q.kind, pts: q.pts, text: plain(q.q.question).slice(0, 140) })) },
+      test: { id: t.id, title: t.title, state: t.state, minutes: t.minutes, startedAt: t.startedAt, endsAt: t.endsAt, left: t.endsAt ? Math.max(0, t.endsAt - Date.now()) : null, showScores: t.showScores, released: t.released, hasDraw: !autoOnly(t), qs: t.qs.map(q => ({ kind: q.kind, pts: q.pts, text: plain(q.q.question).slice(0, 140) })) },
       students: [...r.students.values()].map(s => {
         const tot = totalOf(t, s);
         return { id: s.id, name: s.name, rid: s.rid || null, live: live(s), cur: s.tcur || 0, answered: t.qs.filter((Q, i) => hasAnswer(Q, s.ta && s.ta[i])).length, done: !!s.tdone, doneAt: s.tdoneAt || 0, extra: s.tx || 0, pts: tot.per.map(p => p.pts), total: tot.pts, of: tot.of, graded: tot.graded };

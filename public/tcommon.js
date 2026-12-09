@@ -274,10 +274,10 @@ let folders = []; // unit folders for question sets: [{ id, name }]; a set point
 const demoWipe = DEMO
   ? new Promise(ok => { const d = indexedDB.deleteDatabase('doi-demo'); d.onsuccess = d.onerror = d.onblocked = () => ok(); })
   : Promise.resolve();
-// version 2 adds the 'lessons' store (lesson history) beside 'k' (sets, folders, tags)
+// version 2 adds the 'lessons' store (lesson history) beside 'k' (sets, folders, tags); version 3 adds 'tests' (finished and in-progress test results)
 const db = demoWipe.then(() => new Promise((ok, no) => {
-  const o = indexedDB.open(DEMO ? 'doi-demo' : 'doi', 2);
-  o.onupgradeneeded = () => { const d = o.result; if (!d.objectStoreNames.contains('k')) d.createObjectStore('k'); if (!d.objectStoreNames.contains('lessons')) d.createObjectStore('lessons', { keyPath: 'id' }); };
+  const o = indexedDB.open(DEMO ? 'doi-demo' : 'doi', 3);
+  o.onupgradeneeded = () => { const d = o.result; if (!d.objectStoreNames.contains('k')) d.createObjectStore('k'); if (!d.objectStoreNames.contains('lessons')) d.createObjectStore('lessons', { keyPath: 'id' }); if (!d.objectStoreNames.contains('tests')) d.createObjectStore('tests', { keyPath: 'id' }); };
   o.onsuccess = () => { o.result.onversionchange = () => o.result.close(); ok(o.result); }; o.onerror = no;
 }));
 const idbGet = k => db.then(d => new Promise(r => { const q = d.transaction('k').objectStore('k').get(k); q.onsuccess = () => r(q.result); }));
@@ -306,6 +306,9 @@ const activeSet = () => setById(store.do_active) || sets[0];
 const LESSON_KEEP_MS = 365 * 864e5;
 const idbDo = (fn) => db.then(d => new Promise(ok => { try { fn(d, ok); } catch { ok(null); } })).catch(() => null);
 const lessonPut = rec => idbDo((d, ok) => { const tx = d.transaction('lessons', 'readwrite'); tx.objectStore('lessons').put(rec); tx.oncomplete = () => ok(true); tx.onerror = tx.onabort = () => ok(false); });
+// test results (Tests mode): one record per test, kept in this browser like lesson history
+const testPut = rec => idbDo((d, ok) => { const tx = d.transaction('tests', 'readwrite'); tx.objectStore('tests').put(rec); tx.oncomplete = () => ok(true); tx.onerror = tx.onabort = () => ok(false); });
+const testsAll = () => idbDo((d, ok) => { const r = d.transaction('tests').objectStore('tests').getAll(); r.onsuccess = () => ok(r.result || []); r.onerror = () => ok([]); }).then(x => x || []);
 const lessonsAll = () => idbDo((d, ok) => { const r = d.transaction('lessons').objectStore('lessons').getAll(); r.onsuccess = () => ok(r.result || []); r.onerror = () => ok([]); }).then(x => x || []);
 function lessonsWhere(test, change) { // run over every record: change(rec) returns a new record, or null to delete it
   return idbDo((d, ok) => {

@@ -26,6 +26,7 @@
   </div>
   <div class="grp">
    <span class="chip" id="qtag" hidden style="background:var(--c-warn-soft);color:var(--c-warn-strong)">Quick mode on</span>
+   <a class="b dk" id="tests" href="/tests" style="text-decoration:none" title="Give a scored test with the questions in your sets"><span class="bl">Tests</span></a>
    <button class="b dk" id="timer" aria-haspopup="true" title="Class timer: every screen shows the same countdown" aria-label="Class timer"><svg data-i="clock"></svg><span class="bl">Timer</span></button>
    <button class="b dk" id="freeze" aria-pressed="false" title="Freeze the class: every student's screen stops until you let go" aria-label="Freeze the class"><svg data-i="snow"></svg><span class="bl">Freeze</span></button>
    <button class="b sky" id="proj" title="Open the projector view in a new window" aria-label="Open the projector view"><svg data-i="screen"></svg><span class="bl">Projector</span></button>
@@ -206,6 +207,7 @@ const sp = new URLSearchParams(location.search);
 let code = currentCode((sp.get('code') || '').toUpperCase());
 if (!DEMO && sp.get('code') !== code) history.replaceState(null, '', '/class?code=' + code);
 const key = store['do_key_' + code] || hostKey();
+$('#tests').href = '/tests?code=' + code;
 const per = () => periodOf(code);
 const link = location.origin + '/?code=' + code;
 document.title = (DEMO ? 'Demo' : per().name) + ' – Draw It Out';
