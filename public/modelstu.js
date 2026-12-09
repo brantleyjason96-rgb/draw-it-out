@@ -82,6 +82,7 @@ const MP = (() => {
       $('#mpl').onclick = () => turn(sel, -STEP); $('#mpr').onclick = () => turn(sel, STEP);
     },
     active: () => !!model,
+    answer: () => pl, // this student's moved pieces so far (the test page keeps a copy on the device)
     model: () => model,
     rev: () => rev,
     ui,

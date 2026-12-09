@@ -531,7 +531,7 @@ const ws = connect(onmsg, () => { if (waking) { waking = false; $('#err').textCo
   $('#dot').classList.toggle('ok', ok); $('#dot').title = $('#dot').ariaLabel = ok ? 'Connected' : 'Reconnecting…'; netState(ok);
 });
 SS.init(o => ws.send(o));
-TS.init(o => ws.send(o));
+TS.init(o => ws.send(o), () => ({ o: objs, s: SS.answer(), p: MP.answer() }));
 function sendJoin() { ws.send({ t: 'join', code: target.code, name: target.name, rid: target.rid, team: target.team, id, tok: id ? sessionStorage['do_tok_' + target.code] || null : null, objs, have: loaded, resume: resuming, bw: target.bw, bh: target.bh }); }
 
 // Join in steps: class code -> (class list loaded?) team -> your initials, or just a nickname when there is no class list.

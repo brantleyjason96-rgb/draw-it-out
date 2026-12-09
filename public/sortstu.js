@@ -113,6 +113,7 @@ const SS = (() => {
   return {
     init(fn) { send = fn; },
     active,
+    answer: () => map, // this student's placements so far (the test page keeps a copy on the device)
     show,
     // a new question: every student starts with an empty answer
     newQ(nq) { map = {}; done = false; fb = null; sel = null; show(nq); },

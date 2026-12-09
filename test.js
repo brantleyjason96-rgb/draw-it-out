@@ -1949,5 +1949,26 @@ await test('tests: the teacher page and the student test strip are served, with 
   assert.match(fs.readFileSync('public/index.html', 'utf8'), /teststu\.js/, 'the student page loads the test strip');
 });
 
+await test('tests: after a server restart the teacher page starts the same test again, and each student device sends its own answers back once', async () => {
+  th.send({ t: 'tclose' }); await th.wait('tstate'); th.clear();
+  const z1 = await tjoin('Zed'), z2 = await tjoin('Zoe'); z1.clear(); z2.clear();
+  const at = Date.now() - 4 * 60e3;
+  th.send({ t: 'tstart', id: 'restore0001', title: 'Back again', qs: [TQ_SORT, TQ_PIECES, TQ_DRAW], minutes: 10, left: 360e3, at, showScores: true });
+  const ts = await th.wait('tstate'); assert.equal(ts.test.id, 'restore0001'); assert.equal(ts.test.startedAt, at);
+  assert.ok(ts.test.left > 355e3 && ts.test.left <= 360e3, 'only the time that was left, not a fresh ten minutes');
+  const j = await z1.wait('joined'); assert.equal(j.test.id, 'restore0001'); assert.equal(j.test.answered.join(), 'false,false,false');
+  const mine = { 0: { s: TSORT }, 2: { o: [stroke(7).o] } };
+  z1.clear(); z1.send({ t: 'tsync', id: 'wrongid', a: mine, cur: 2 }); await sleep(80); assert.ok(!z1.last('joined'), 'a copy for a different test is ignored');
+  z1.send({ t: 'tsync', id: 'restore0001', a: mine, cur: 2 }); const b = await z1.wait('joined');
+  assert.equal(b.test.cur, 2); assert.equal(b.test.answered.join(), 'true,false,true'); assert.equal(b.objs.length, 1);
+  z1.clear(); z1.send({ t: 'tsync', id: 'restore0001', a: { 0: { s: {} }, 2: { o: [] } }, cur: 0 }); await sleep(80);
+  assert.ok(!z1.last('joined'), 'a second copy cannot overwrite what the server has'); th.clear(); th.send({ t: 'tstate' });
+  assert.equal((await th.wait('tstate')).students.find(s => s.name === 'Zed').answered, 2);
+  z2.clear(); z2.send({ t: 'tsync', id: 'restore0001', a: {}, done: true }); const d = await z2.wait('joined');
+  assert.equal(d.test.done, true, 'a student who had already handed in stays handed in');
+  const evil = await tjoin('Yan'); evil.clear(); evil.send({ t: 'tsync', id: 'restore0001', a: { 0: { s: { 1: 'ZZZ', 99: 'A' } }, 2: { o: [{ k: 'bogus' }] } } });
+  const ev = await evil.wait('joined'); assert.deepEqual(ev.sort, {}, 'placements are checked against the question'); assert.equal(ev.test.answered.join(), 'false,false,false', 'junk objects are dropped');
+});
+
 console.log(pass + ' passed'); srv.kill();
 

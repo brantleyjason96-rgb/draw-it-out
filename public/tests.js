@@ -28,7 +28,7 @@ const byName = (a, b) => ord(a) - ord(b) || disp(a).localeCompare(disp(b));
 const chip = (txt, cls) => h('span', { className: 'schip' + (cls ? ' ' + cls : ''), textContent: txt });
 
 // ---- state ----
-let T = null, stu = [], tab = 'students', gq = 0, closing = false, gotT = false, connected = false, here = 0;
+let T = null, stu = [], tab = 'students', gq = 0, closing = false, connected = false, here = 0;
 let left0 = null, leftAt = 0, lastSig = '', setupUpd = null;
 const liveIds = new Map(); // who is in the class right now (for the Set up screen)
 const TQ = {}, notes = {}, pending = {}; // TQ[i]: what the server sent for question i; notes[id:q]: teacher comments; pending: a comment typed before its score
@@ -44,9 +44,8 @@ const ws = connect(onmsg, () => ws.send({ t: 'host', code, key, setup: { teams: 
 function onmsg(m) {
   if (m.t === 'err') { $('#cnt').textContent = m.m; return; }
   if (m.t === 'state') {
-    liveIds.clear(); m.students.forEach(s => s.live && liveIds.set(s.id, 1)); here = liveIds.size; ws.send({ t: 'tstate' });
-    if (T) setTimeout(() => { if (!gotT) lost(); }, 1500); // we had a test and the server has none: it restarted
-    gotT = false; if (!T) render(); return;
+    liveIds.clear(); m.students.forEach(s => s.live && liveIds.set(s.id, 1)); here = liveIds.size; ws.send({ t: 'tstate' }); // the answer says whether the server has a test
+    if (!T) render(); return;
   }
   if (m.t === 'join' || m.t === 'live' || m.t === 'gone') {
     const id = m.t === 'join' ? m.s.id : m.id, on = m.t === 'join' ? m.s.live : m.t === 'live' ? m.on : false;
@@ -63,9 +62,13 @@ function onmsg(m) {
 }
 
 function onTstate(m) {
-  gotT = true; const had = !!T; T = m.test; stu = m.students || [];
+  const had = !!T; T = m.test; stu = m.students || [];
   if (T && T.left != null) { left0 = T.left; leftAt = performance.now(); }
-  if (!T) { Object.keys(TQ).forEach(k => delete TQ[k]); if (had && !closing) lost(); closing = false; loadPast().then(render); return; }
+  if (!T) { // the server has no test: it was closed, or the server restarted and forgot it
+    if (!closing && restoreTest()) return;
+    Object.keys(TQ).forEach(k => delete TQ[k]); closing = false; loadPast().then(render); return;
+  }
+  if (saved() && T.state === 'ended' && !saved().ended) saveDef({ ended: true, released: !!T.released });
   if (!had) { tab = T.state === 'ended' && T.hasDraw ? 'grade' : 'students'; gq = Math.max(0, T.qs.findIndex(q => q.kind === 'draw')); T.qs.forEach((q, i) => q.kind === 'draw' && ws.send({ t: 'tget', q: i })); }
   const sig = T.state + '|' + !!T.released;
   if (had && lastSig.startsWith('open') && T.state === 'ended' && T.hasDraw) { tab = 'grade'; gq = Math.max(0, T.qs.findIndex(q => q.kind === 'draw')); } // the test just ended: drawings are next
@@ -73,7 +76,20 @@ function onTstate(m) {
   persist(); if (tab === 'grade' && had && sig === lastSig) updateTabs(); else render();
   lastSig = sig;
 }
-function lost() { T = null; stu = []; tell('The server restarted, so the live test was lost. Everything saved in this browser is still under Past tests.', { title: 'The test stopped' }); loadPast().then(render); }
+// ---- a server restart (the free host restarts now and then) must not end a test ----
+// The test as it was started is kept in this browser. If the server comes back with no test, it is started again with the time that is left;
+// each student's own device sends back its copy of their answers (see teststu.js). Scores you had already given have to be given again.
+const DEF = 'do_testdef_' + code;
+const saved = () => { try { return JSON.parse(store[DEF] || 'null'); } catch { return null; } };
+const saveDef = o => { try { store[DEF] = JSON.stringify({ ...(saved() || {}), ...o }); } catch { try { store.removeItem(DEF); } catch {} } };
+function restoreTest() {
+  const d = saved(); if (!d || !d.id || !Array.isArray(d.qs)) return false;
+  if (d.minutes && Date.now() > d.at + d.minutes * 60e3 + 3 * 3600e3) { store.removeItem(DEF); return false; } // long over: not worth bringing back
+  const left = d.minutes ? Math.max(1000, d.at + d.minutes * 60e3 - Date.now()) : undefined;
+  ws.send({ t: 'tstart', id: d.id, title: d.title, qs: d.qs, minutes: d.minutes, showScores: d.showScores, at: d.at, left });
+  if (d.ended) ws.send({ t: 'tend' }); if (d.released) ws.send({ t: 'trelease', on: true });
+  toast('The server restarted. Your test is back. Students\' answers return from their own devices as they reconnect.'); return true;
+}
 
 // ---- saving: one record per test, kept in this browser ----
 let saveT = 0;
@@ -109,7 +125,7 @@ function render() {
   if (ended && !T.showScores) w.append(h('div', { className: 'tnote', textContent: 'This test was set so students do not see their scores.' }));
   if (ended && T.showScores) w.append(h('div', { className: 'tnote' + (T.released || !T.hasDraw ? '' : ' warn'), textContent: T.released ? 'Scores are released. Each student sees only their own total, never which questions they missed.' : T.hasDraw ? 'Students see "your teacher is still grading". Score the drawings, then release.' : 'This test has no drawing questions, so students saw their score as soon as they handed in.' }));
   const tabs = h('div', { className: 'ttabs', role: 'tablist' });
-  [['students', 'Students'], ['grade', 'Grade questions'], ['results', 'Results']].forEach(([id, label]) => tabs.append(h('button', { textContent: label, className: tab === id ? 'on' : '', role: 'tab', 'aria-selected': String(tab === id), onclick: () => { tab = id; render(); } })));
+  [['students', 'Students'], ['grade', 'Grade questions'], ['results', 'Results']].forEach(([id, label]) => tabs.append(h('button', { textContent: label, className: tab === id ? 'on' : '', role: 'tab', 'aria-selected': String(tab === id), onclick: () => { tab = id; if (id === 'grade') ws.send({ t: 'tget', q: gq }); render(); } })));
   w.append(tabs);
   const body = h('div', { id: 'tbody', className: 'twrap' }); w.append(body);
   main.replaceChildren(w);
@@ -173,7 +189,9 @@ function start(set) {
   qs.forEach((q, i) => { if (draft.picks[i].on) out.push({ ...qPayload(q), pts: draft.picks[i].pts }); });
   if (!out.length) return;
   const minutes = +draft.minutes > 0 ? Math.min(180, Math.round(+draft.minutes)) : 0;
-  ws.send({ t: 'tstart', id: Math.random().toString(36).slice(2, 12), title: draft.title.trim() || set.name, qs: out, minutes, showScores: draft.show });
+  const def = { id: Math.random().toString(36).slice(2, 12), title: draft.title.trim() || set.name, qs: out, minutes, showScores: draft.show, at: Date.now() };
+  try { store[DEF] = JSON.stringify(def); } catch { try { store.removeItem(DEF); } catch {} } // (a test with big photos may not fit: it just cannot be restored)
+  ws.send({ t: 'tstart', ...def });
 }
 
 // ---- 2. the students ----
@@ -202,7 +220,7 @@ function endTest() {
 async function closeTest() {
   const un = stu.filter(s => !s.graded).length;
   if (!await ask((un ? un + ' student' + (un === 1 ? ' still has' : 's still have') + ' unscored drawings. ' : '') + 'Students go back to the class. The results stay saved in this browser under Past tests.', { title: 'Close this test?', ok: 'Close test', cancel: 'Not yet' })) return;
-  await flush(); closing = true; ws.send({ t: 'tclose' });
+  await flush(); closing = true; store.removeItem(DEF); ws.send({ t: 'tclose' });
 }
 
 // ---- 3. grading ----

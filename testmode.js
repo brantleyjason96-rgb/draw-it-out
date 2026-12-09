@@ -84,14 +84,31 @@ export function makeTests(d) {
     tx(s.ws, { t: 'tdone', test: view(r, s) }); changed(r);
   }
 
+  // A student's own device keeps a copy of their answers. After a server restart the test is started again from the teacher's page;
+  // the student page then sends that copy back, once, and only while the server holds nothing of theirs.
+  const hasAny = (t, s) => t.qs.some((Q, i) => hasAnswer(Q, s.ta && s.ta[i]));
+  function sync(r, s, m) {
+    const t = r.test; if (m.id !== t.id || hasAny(t, s) || !m.a || typeof m.a !== 'object') return;
+    t.qs.forEach((Q, k) => {
+      const e = m.a[k]; if (!e || typeof e !== 'object') return;
+      const a = ans(s, k); a.objs = cleanList(e.o, dm(s));
+      if (Q.kind === 'sort') a.sort = cleanPlace(rv(t, k), e.s);
+      if (Q.q.model) a.pl = cleanPl(rv(t, k), e.p);
+    });
+    if (Number.isInteger(m.cur) && m.cur >= 0 && m.cur < t.qs.length) s.tcur = m.cur;
+    if (m.done === true && !s.tdone) { s.tdone = true; s.tdoneAt = Date.now(); }
+    tx(s.ws, joinedFor(r, s, { undo: true })); changed(r);
+  }
+
   // ---- the student's side ----
   // returns true when the message was dealt with here (every student message is, while a test exists)
   function studentMsg(r, s, m) {
     const t = r.test; if (!t) return false;
     if (m.t === 'bye' || m.t === 'size') return true; // leaving would lose the answers; the page keeps its shape for the whole test
+    if (m.t === 'tsync') { sync(r, s, m); return true; }
     if (t.state !== 'open' || s.tdone) return true;
     if (expired(t, s)) { handIn(r, s); return true; }
-    const i = s.tcur || 0, Q = t.qs[i], a = ans(s, i);
+    const i = s.tcur || 0, Q = t.qs[i], a = ans(s, i), was = hasAnswer(Q, a);
     if (m.t === 'tgo') {
       const j = m.i; if (!Number.isInteger(j) || j < 0 || j >= t.qs.length || j === i) return true;
       s.tcur = j; tx(s.ws, joinedFor(r, s, { undo: true })); changed(r); return true;
@@ -112,7 +129,8 @@ export function makeTests(d) {
     else if (m.t === 'sort') { if (Q.kind !== 'sort') return true; a.sort = cleanPlace(rv(t, i), m.p); tx(s.ws, { t: 'sorted', p: a.sort, done: false }); }
     else if (m.t === 'place') { if (!Q.q.model) return true; a.pl = cleanPl(rv(t, i), m.p); }
     else return true; // pulse and anything else: nothing to do in a test
-    s.tlast = Date.now(); changed(r);
+    s.tlast = Date.now(); if (was !== hasAnswer(Q, a)) tellStudent(r, s); // the question numbers on the student's page show which are answered
+    changed(r);
     return true;
   }
 
@@ -130,7 +148,10 @@ export function makeTests(d) {
       qs.push({ q: c.nq, key: c.nk, kind, pts: isNum(p) && p >= 0.5 && p <= 100 ? Math.round(p * 2) / 2 : defPts(kind, c.nq) });
     }
     const minutes = isNum(m.minutes) && m.minutes > 0 ? Math.min(MAX_MIN, Math.round(m.minutes)) : 0, now = Date.now();
-    r.test = { id: typeof m.id === 'string' && /^[a-z0-9]{6,20}$/.test(m.id) ? m.id : randomUUID().replace(/-/g, '').slice(0, 10), title: cstr(m.title, 80) || 'Test', qs, minutes, startedAt: now, endsAt: minutes ? now + minutes * 60e3 : null, state: 'open', released: false, showScores: m.showScores !== false };
+    // after a server restart the teacher's page sends the same test again with what is left of its time (left) and when it began (at)
+    const endsAt = minutes ? now + (isNum(m.left) && m.left > 0 ? Math.min(m.left, minutes * 60e3) : minutes * 60e3) : null;
+    const at = isNum(m.at) && m.at > 1.6e12 && m.at <= now ? Math.round(m.at) : endsAt ? endsAt - minutes * 60e3 : now;
+    r.test = { id: typeof m.id === 'string' && /^[a-z0-9]{6,20}$/.test(m.id) ? m.id : randomUUID().replace(/-/g, '').slice(0, 10), title: cstr(m.title, 80) || 'Test', qs, minutes, startedAt: at, endsAt, state: 'open', released: false, showScores: m.showScores !== false };
     r.students.forEach(s => { s.ta = {}; s.tcur = 0; s.tdone = false; s.tdoneAt = 0; s.tx = 0; s.tsc = {}; });
     r.students.forEach(s => tx(s.ws, joinedFor(r, s, { undo: true })));
     toHosts(r, hostState(r));
@@ -143,7 +164,7 @@ export function makeTests(d) {
   function close(r) {
     if (!r.test) return;
     clearTimeout(r.tpt); r.tpt = null; r.test = null;
-    r.students.forEach(s => { delete s.ta; delete s.tcur; delete s.tdone; delete s.tdoneAt; delete s.tx; delete s.tsc; tx(s.ws, { ...joinedMsg(r, s), undo: true, test: null }); });
+    r.students.forEach(s => { delete s.ta; delete s.tcur; delete s.tdone; delete s.tdoneAt; delete s.tx; delete s.tsc; tx(s.ws, { ...joinedMsg(r, s), undo: true, test: null, tclosed: true }); });
     toHosts(r, { t: 'tstate', test: null });
   }
   function release(r, on) {
