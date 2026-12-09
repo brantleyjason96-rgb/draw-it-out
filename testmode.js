@@ -57,7 +57,9 @@ export function makeTests(d) {
   }
   // the message that (re)builds a student's page on the question they are now on
   function joinedFor(r, s, extra) {
-    const t = r.test, i = s.tcur || 0, Q = t.qs[i], a = ans(s, i), v = view(r, s);
+    const t = r.test;
+    if (!s.tdone && (t.state === 'ended' || expired(t, s))) { s.tdone = true; s.tdoneAt = Date.now(); } // joining after the test has ended: handed in with whatever there is (none)
+    const i = s.tcur || 0, Q = t.qs[i], a = ans(s, i), v = view(r, s);
     return { ...joinedMsg(r, s), q: Q.q, sort: a.sort, pl: a.pl, objs: a.objs, fb: null, done: false, proj: false, frozen: false, pulse: null, timer: v.left == null ? null : { left: v.left }, test: v, ...extra };
   }
   const hostState = r => {

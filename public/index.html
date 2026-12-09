@@ -357,6 +357,34 @@ body.locked #qbox #qt{background:rgba(255,255,255,.2)}
 #tpill.low{background:var(--c-warn-soft);border-color:var(--c-warn-fill);color:var(--c-warn-strong)}
 #tpill.up{background:var(--c-bad-soft);border-color:var(--c-bad);color:var(--c-bad-strong)}
 #tpill.pausd #tdig{opacity:.75}
+/* tests: a strip of question numbers under the question, and the screen after handing in */
+#tbar{flex:none;display:flex;align-items:center;gap:8px;padding:6px 12px;background:var(--c-surface);border-bottom:1px solid var(--c-line);position:relative;z-index:13}
+#tbar[hidden]{display:none}
+#tbar .tqs{display:flex;gap:6px;flex:1;min-width:0;overflow-x:auto;padding:2px}
+#tbar .tq,#tbar .tnav{flex:none;min-width:var(--touch);min-height:var(--touch);border-radius:var(--r-md);border:2px solid var(--c-line-2);background:var(--c-surface);color:var(--c-ink);font:700 var(--fs-md) var(--font-body);cursor:pointer;position:relative}
+#tbar .tq.ans{background:var(--c-good-soft);border-color:var(--c-good)}
+#tbar .tq.ans:after{content:'';position:absolute;top:3px;right:4px;width:8px;height:8px;border-radius:50%;background:var(--c-good)}
+#tbar .tq.on{background:var(--c-primary);border-color:var(--c-primary-strong);color:#fff}
+#tbar .tq.on.ans:after{background:#fff}
+#tbar .tnav{font-size:var(--fs-xl);line-height:1}
+#tbar .tnav:disabled{opacity:.4;cursor:default}
+#tbar .tpts{flex:none;color:var(--c-muted);font-size:var(--fs-sm);white-space:nowrap}
+#tbar .thand{flex:none;min-height:var(--touch)}
+#tbar :focus-visible,#tov :focus-visible{outline:3px solid var(--c-focus);outline-offset:2px}
+body.intest #pulse,body.intest #tmleave,body.intest #sdone .btn{display:none!important}
+#tov{position:fixed;inset:0;z-index:70;display:flex;align-items:center;justify-content:center;padding:16px;background:var(--c-scrim)}
+#tov[hidden]{display:none}
+#tov .tcard{background:var(--c-surface);color:var(--c-ink);border-radius:var(--r-xl);padding:28px 26px;max-width:440px;width:100%;text-align:center;box-shadow:0 12px 40px rgba(0,0,0,.3)}
+#tov h2{margin:0 0 10px;font:800 var(--fs-2xl) var(--font-display);outline:none}
+#tov p{margin:8px 0;font-size:var(--fs-md);line-height:1.45}
+#tov .tsm{color:var(--c-muted);font-size:var(--fs-sm)}
+#tov .tscore{margin:4px 0 14px;display:flex;align-items:baseline;justify-content:center;gap:4px}
+#tov .tscore b{font:800 var(--fs-4xl) var(--font-display);color:var(--c-primary-strong)}
+#tov .tscore span{font-size:var(--fs-lg);color:var(--c-ink-2)}
+#tov .trow{display:flex;gap:10px;justify-content:center;margin-top:16px;flex-wrap:wrap}
+#tov .trow .btn{min-height:var(--touch);min-width:130px}
+#tov .btn.ghost{background:var(--c-surface);color:var(--c-ink);border:2px solid var(--c-line-2)}
+@media(max-width:520px){#tbar{padding:4px 8px;gap:4px}#tbar .tpts{display:none}}
 @media(max-width:700px){#tpill{order:1;padding:2px 12px}#tdig{font-size:var(--fs-2xl)}}
 @media(prefers-reduced-motion:no-preference){#tpill.low #tdig{animation:tpulse 1s ease-in-out infinite}}
 @keyframes tpulse{50%{opacity:.55}}
@@ -451,6 +479,7 @@ body.locked #qbox #qt{background:rgba(255,255,255,.2)}
 <script src="/sortstu.js"></script>
 <script src="/modelstu.js"></script>
 <script src="/timerkit.js"></script>
+<script src="/teststu.js"></script>
 <script>
 let target = null, id = null;
 const sp = new URLSearchParams(location.search);
@@ -502,6 +531,7 @@ const ws = connect(onmsg, () => { if (waking) { waking = false; $('#err').textCo
   $('#dot').classList.toggle('ok', ok); $('#dot').title = $('#dot').ariaLabel = ok ? 'Connected' : 'Reconnecting…'; netState(ok);
 });
 SS.init(o => ws.send(o));
+TS.init(o => ws.send(o));
 function sendJoin() { ws.send({ t: 'join', code: target.code, name: target.name, rid: target.rid, team: target.team, id, tok: id ? sessionStorage['do_tok_' + target.code] || null : null, objs, have: loaded, resume: resuming, bw: target.bw, bh: target.bh }); }
 
 // Join in steps: class code -> (class list loaded?) team -> your initials, or just a nickname when there is no class list.
@@ -635,6 +665,7 @@ function applyFreeze(on) {
 function onmsg(m) {
   // the question arrives in English with the teacher's translations inside it; the pages below get the student's language
   if (m.q && (m.t === 'joined' || m.t === 'q' || m.t === 'restore')) { if (m.t !== 'restore') LANG.stop(); LANG.setQ(m.q); m.q = LANG.view(m.q); }
+  if (TS.msg(m)) return;
   if (MP.msg(m)) return;
   if (SS.msg(m)) return;
   if (m.t === 'peek') {
@@ -657,14 +688,14 @@ function onmsg(m) {
     else if (!loaded && !objs.length && m.objs.length) resetDoc(m.objs); // page was refreshed: get the drawing back
     tmList = m.teams || []; tmSc = m.scores || {}; tmMy = m.team; tmIni = m.ini; renderTeam();
     TK.set(m.timer); // a late joiner or a refreshed page picks up what is left
-    SS.joined(m); MP.joined(m);
+    SS.joined(m); MP.joined(m); TS.joined(m);
     loaded = true; resuming = false; applyLock(!!m.proj); applySimple(!!m.simple); applyFreeze(!!m.frozen); setPulse(m.pulse || null, false);
   } else if (m.t === 'lock') applyLock(!!m.proj);
   else if (m.t === 'freeze') applyFreeze(!!m.on);
   else if (m.t === 'mode') applySimple(!!m.simple);
   else if (m.t === 'kicked') { // teacher cleared the class
     sessionStorage.removeItem('do_id_' + target.code); sessionStorage.removeItem('do_tok_' + target.code); sessionStorage.removeItem('do_rid_' + target.code); resuming = false;
-    target = id = null; loaded = false; LANG.setQ(null); resetDoc([]); SS.newQ(null); MP.newQ(null); applyLock(false); applyFreeze(false); setPulse(null, false);
+    target = id = null; loaded = false; LANG.setQ(null); resetDoc([]); SS.newQ(null); MP.newQ(null); TS.joined({}); applyLock(false); applyFreeze(false); setPulse(null, false);
     $('#play').hidden = true; $('#join').hidden = false; document.body.classList.remove('playing'); jshow('code'); $('#err').textContent = m.why === undefined ? 'This class has ended. Your teacher will tell you when to join again.' : m.why;
   } else if (m.t === 'q') { setQ(m.q); resetDoc([]); SS.newQ(m.q); MP.newQ(m.q); setPulse(null, false); } // a new drawing = a new colour to pick
   else if (m.t === 'size') { W = m.bw; H = m.bh; V = { z: 1, ox: 0, oy: 0 }; layout(); } // the server accepted the new page shape

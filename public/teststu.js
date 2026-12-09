@@ -1,0 +1,86 @@
+// The student side of a test (index.html). Needs i18n.js (LANG) and timerkit.js (TK).
+// While a test is open the page works as it always does (draw, sort, place pieces); this file adds the strip with the question
+// numbers and the Hand in button, and the screen a student sees after handing in. The server decides what a student may see:
+// a score only when the teacher's rules allow it, never which questions were wrong.
+const TS = (() => {
+  let test = null, send = () => {}, confirming = false, sentEnd = false, bar = null, ov = null, opener = null;
+  const t = s => LANG.t(s);
+  const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const num = n => String(Math.round(n * 100) / 100);
+
+  function ensure() {
+    if (bar) return;
+    bar = mk('div'); bar.id = 'tbar'; bar.hidden = true; bar.setAttribute('role', 'navigation'); bar.setAttribute('aria-label', 'Test questions');
+    $('#qbox').after(bar);
+    ov = mk('div'); ov.id = 'tov'; ov.hidden = true; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); document.body.append(ov);
+    ov.addEventListener('keydown', e => { if (e.key === 'Escape' && confirming) { confirming = false; render(); } });
+  }
+  const go = i => { if (test && !test.done && i >= 0 && i < test.n && i !== test.cur) send({ t: 'tgo', i }); };
+
+  function renderBar() {
+    bar.textContent = '';
+    const prev = mk('button', 'tnav', '‹'); prev.type = 'button'; prev.setAttribute('aria-label', t('Previous question')); prev.disabled = test.cur === 0; prev.onclick = () => go(test.cur - 1);
+    const next = mk('button', 'tnav', '›'); next.type = 'button'; next.setAttribute('aria-label', t('Next question')); next.disabled = test.cur >= test.n - 1; next.onclick = () => go(test.cur + 1);
+    const list = mk('div', 'tqs');
+    for (let i = 0; i < test.n; i++) {
+      const b = mk('button', 'tq' + (i === test.cur ? ' on' : '') + (test.answered[i] ? ' ans' : ''), String(i + 1)); b.type = 'button';
+      b.setAttribute('aria-label', t('Question') + ' ' + (i + 1) + ' / ' + test.n + (test.answered[i] ? ', ' + t('answered') : ''));
+      if (i === test.cur) b.setAttribute('aria-current', 'step');
+      b.onclick = () => go(i); list.append(b);
+    }
+    const hand = mk('button', 'btn thand', t('Hand in')); hand.type = 'button'; hand.id = 'thand';
+    hand.onclick = () => { opener = hand; confirming = true; render(); };
+    const pts = test.qs[test.cur] ? test.qs[test.cur].pts : 0;
+    const pp = mk('span', 'tpts', num(pts) + ' ' + t(pts === 1 ? 'point' : 'points'));
+    bar.append(prev, list, next, pp, hand);
+    const on = list.querySelector('.on'); if (on && on.scrollIntoView) on.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  }
+
+  function card() {
+    ov.textContent = '';
+    const c = mk('div', 'tcard');
+    if (confirming) {
+      const left = test.answered.filter(a => !a).length;
+      const h = mk('h2', null, t('Hand in your test?')); h.tabIndex = -1; h.id = 'tovh';
+      c.append(h, mk('p', null, left ? left + ' ' + t(left === 1 ? 'question has no answer yet.' : 'questions have no answer yet.') : t('You answered every question.')), mk('p', 'tsm', t('You cannot change your answers after you hand in.')));
+      const row = mk('div', 'trow');
+      const keep = mk('button', 'btn ghost', t('Keep working')); keep.type = 'button'; keep.onclick = () => { confirming = false; render(); };
+      const ok = mk('button', 'btn', t('Hand in')); ok.type = 'button'; ok.onclick = () => { ok.disabled = true; send({ t: 'tdone' }); };
+      row.append(keep, ok); c.append(row);
+    } else {
+      const h = mk('h2', null, t('Your test is handed in.')); h.tabIndex = -1; h.id = 'tovh'; c.append(h);
+      if (test.score) {
+        const s = mk('div', 'tscore'); s.append(mk('b', null, num(test.score.pts)), mk('span', null, ' / ' + num(test.score.of) + ' ' + t('points')));
+        c.append(mk('p', 'tsm', t('Your score')), s);
+      } else if (test.waiting) c.append(mk('p', null, t('Your teacher is still grading your drawing. Your score will show here when it is ready.')), mk('p', 'tsm', t('Keep this page open.')));
+      else c.append(mk('p', null, t('Your teacher has your test.')));
+      if (test.score || !test.waiting) c.append(mk('p', 'tsm', t('You can close this page.')));
+    }
+    ov.append(c);
+  }
+
+  function render() {
+    ensure();
+    if (!test) { bar.hidden = true; ov.hidden = true; confirming = false; return; }
+    bar.hidden = false; renderBar();
+    const show = confirming || test.done;
+    if (test.done) confirming = false;
+    const was = ov.hidden; ov.hidden = !show; document.body.classList.toggle('tshut', show);
+    if (show) { card(); if (was || confirming) { const h = $('#tovh'); h && h.focus(); } }
+    else if (!was && opener && opener.isConnected) opener.focus();
+  }
+
+  return {
+    init(sendFn) {
+      send = sendFn;
+      TK.onTick(x => { // the time is up: hand in (the server hands in too, even if this page is closed)
+        if (!test || test.done || !x.running || x.paused) return;
+        if (x.secs <= 0) { if (!sentEnd) { sentEnd = true; send({ t: 'tdone' }); } } else sentEnd = false;
+      });
+    },
+    // every 'joined' message: a test is open for this student, or it is not
+    joined(m) { test = m.test || null; confirming = false; sentEnd = false; document.body.classList.toggle('intest', !!test); render(); },
+    msg(m) { if (m.t !== 'tview' && m.t !== 'tdone') return false; test = m.test; render(); return true; },
+    active: () => !!test
+  };
+})();
