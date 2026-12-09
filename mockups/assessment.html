@@ -161,6 +161,8 @@ table.t td.num,table.t th.num{text-align:right;font-variant-numeric:tabular-nums
 .dlg{background:#fff;border-radius:var(--r-2xl);box-shadow:var(--sh-3);padding:24px 28px;max-width:420px}
 .dlg h2{font-size:var(--fs-2xl);margin-bottom:8px}
 .dlg .acts{display:flex;gap:8px;margin-top:18px;justify-content:flex-end}
+.modal{position:fixed;inset:0;background:var(--c-scrim);display:grid;place-items:center;z-index:30;padding:16px;overflow:auto}
+.dlg.wide{max-width:560px;width:100%;max-height:calc(100vh - 32px);overflow:auto}
 
 /* grading */
 .gwrap{display:grid;grid-template-columns:260px minmax(0,1fr);gap:16px;align-items:start}
@@ -371,15 +373,31 @@ function gb() {
   const done = GB.filter(r => r[3] === 'ok');
   const avgB = Math.round(done.reduce((a, r) => a + r[2], 0) / done.length * 10) / 10;
   return `<div class="head"><div><h1>Gradebook</h1><p class="mut">Each student's finished scores, out of the points possible. Kept on this computer with your class list.</p></div>
-   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b" data-note="Paste two columns from your Forms results: name and score. They are matched here, on this computer.">Add Forms scores</button><button class="b pri" data-note="Copied 26 scores in class-list order, ready to paste into your school gradebook">Copy scores</button></div></div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b pri" data-sky="1">${ic('dl')} Save for Skyward</button></div></div>
   <div class="tabsub" role="tablist">${HOURS.map((x, i) => `<button role="tab" data-hr="${i}" aria-selected="${S.hour === i}">${x.n}</button>`).join('')}</div>
-  <div class="callout info" style="margin-bottom:14px">${ic('info')}<div>A score shows only when every question is graded, so you never read a half-finished number. <b>Copy scores</b> puts one test's column on the clipboard in class-list order, to paste into the school gradebook.</div></div>
+  <div class="callout info" style="margin-bottom:14px">${ic('info')}<div>A score shows only when every question is graded, so you never read a half-finished number. <b>Save for Skyward</b> makes the file Skyward's <i>Import Assignment Scores</i> reads, one hour at a time.</div></div>
   <div class="ov"><table class="t gb"><thead><tr><th rowspan="2">Student</th><th class="grp sep" colspan="1">Layers quiz</th><th class="grp sep" colspan="3">Unit 4: Plate tectonics</th></tr>
    <tr><th class="sep num">Score</th><th class="sep num">Part A (Forms)</th><th class="num">Part B (Draw It Out)</th><th class="num">Total</th></tr></thead><tbody>
    ${GB.map(r => `<tr class="row" data-stu="${r[0]}" tabindex="0"><td class="who">${r[0]}</td><td class="sep num">${r[5] === '' ? '<span class="mut">—</span>' : `<span class="big">${r[5]}</span> / 12<span class="pct">${pc(r[5], 12)}</span>`}</td>
     <td class="sep num">${r[1] === '' ? '<span class="typed mut">add</span>' : `<span class="typed">${r[1]}</span> / 20`}</td><td class="num">${partB(r)}</td><td class="num">${tot(r)}</td></tr>`).join('')}
    <tr class="avg"><td>Class average (finished)</td><td class="sep num">${Math.round(GB.filter(r => r[5] !== '').reduce((a, r) => a + r[5], 0) / GB.filter(r => r[5] !== '').length * 10) / 10} / 12</td><td class="sep num">16.3 / 20</td><td class="num">${avgB} / 25</td><td class="num">—</td></tr></tbody></table></div>
-  <p class="annot">Showing 10 of 26 students in ${hr}. Click a student to see every question. Part A is typed in or pasted from your Google Form results, and is optional.</p>`;
+  <p class="annot">Showing 10 of 26 students in ${hr}. Click a student to see every question. The Part A column is optional: type it in to see a combined total here. Your Google Form score can also go to Skyward as its own assignment.</p>
+  ${S.sky ? skyDialog() : ''}`;
+}
+
+function skyDialog() {
+  const rows = [['Martinez', 'Ava', 25], ['Thompson', 'Ben', 20], ['Patel', 'Dev', 25], ['Kim', 'Fatima', 18]];
+  return `<div class="modal"><div class="dlg wide" role="dialog" aria-label="Save scores for Skyward"><h2>Save scores for Skyward</h2>
+   <p class="mut" style="margin:0 0 14px;font-size:var(--fs-sm)">Skyward imports one class section and one assignment at a time, so this saves one file for one hour.</p>
+   <div class="field"><span class="lbl">Hour</span><span class="chip pri" style="align-self:flex-start">3rd Hour</span></div>
+   <div class="field"><span class="lbl">Scores for</span><select aria-label="Test part"><option>Unit 4: Plate tectonics · Part B (out of 25)</option><option>Layers quiz (out of 12)</option></select></div>
+   <div class="field"><span class="lbl">File</span>
+    <label class="hopt" style="min-height:52px"><input type="radio" name="sky" checked><span><b>Scores only</b><br><span class="mut" style="font-weight:500;font-size:var(--fs-sm)">The assignment already exists in your Skyward gradesheet.</span></span></label>
+    <label class="hopt" style="min-height:52px"><input type="radio" name="sky"><span><b>Scores and create the assignment</b><br><span class="mut" style="font-weight:500;font-size:var(--fs-sm)">Adds due date, category and points possible to each row.</span></span></label></div>
+   <div class="ov"><table class="t"><thead><tr><th>Last name</th><th>First name</th><th class="num">Score</th></tr></thead><tbody>${rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td class="num">${r[2]}</td></tr>`).join('')}</tbody></table></div>
+   <p class="annot" style="margin:6px 0 12px">First 4 of 24 rows. No header row, as Skyward expects.</p>
+   <div class="callout warn">${ic('info')}<div><b>2 students are left out of the file:</b> Chloe R. (1 question left to grade) and Hana W. (not handed in). They are left out, not blank, so Skyward's “replace existing scores” option cannot erase a grade they already have.</div></div>
+   <div class="acts"><button class="b" data-sky="0">Cancel</button><button class="b pri" data-sky="0" data-note="Saved 3rd-hour-unit-4-part-b.csv">${ic('dl')} Save file (CSV)</button></div></div></div>`;
 }
 
 function stu() {
@@ -404,7 +422,7 @@ function render() {
 }
 let tt; const note = m => { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => (t.hidden = true), 2600); };
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-s],[data-go],[data-note],[data-hr],[data-hand],[data-gq],[data-sc],[data-stu],.tog,[data-h]');
+  const t = e.target.closest('[data-s],[data-go],[data-note],[data-hr],[data-hand],[data-gq],[data-sc],[data-stu],[data-sky],.tog,[data-h]');
   if (!t) return;
   if (t.matches('.tog')) { if (!t.disabled) t.setAttribute('aria-checked', t.getAttribute('aria-checked') !== 'true'); return; }
   if (t.dataset.h) { S.setupHours[+t.dataset.h] = t.checked ? 1 : 0; return; }
@@ -415,6 +433,7 @@ document.addEventListener('click', e => {
   else if (t.dataset.gq) S.gq = +t.dataset.gq;
   else if (t.dataset.sc) { const [i, n] = t.dataset.sc.split(':').map(Number); S.sc[i] = S.sc[i] === n ? null : n; }
   else if (t.dataset.stu) { S.stu = t.dataset.stu; S.screen = 'stu'; }
+  else if (t.dataset.sky != null) S.sky = t.dataset.sky === '1';
   if (t.dataset.note) note(t.dataset.note);
   render();
 });
