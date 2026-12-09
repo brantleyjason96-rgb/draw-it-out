@@ -283,9 +283,23 @@ const db = demoWipe.then(() => new Promise((ok, no) => {
 const idbGet = k => db.then(d => new Promise(r => { const q = d.transaction('k').objectStore('k').get(k); q.onsuccess = () => r(q.result); }));
 let saveFailShown = false;
 function saveFail() { if (saveFailShown) return; saveFailShown = true; tell('Use Back up everything to keep a copy of your work.', { title: 'Could not save in this browser' }).then(() => (saveFailShown = false)); }
-const persistSets = () => db.then(d => new Promise(ok => { const tx = d.transaction('k', 'readwrite'), o = tx.objectStore('k'); o.put(sets, 'sets'); o.put(folders, 'folders'); o.put(tagLabels, 'tags'); tx.oncomplete = () => ok(); tx.onerror = tx.onabort = () => { saveFail(); ok(); }; })).catch(() => saveFail());
+// Several tabs can be open at once (the teacher page, the class screen, the editor), and each holds its own copy of the sets.
+// Writing a stale copy back used to erase a set another tab had just imported. So before writing, any stored set or folder this tab has
+// never seen (it was added elsewhere) is kept; only sets this tab knew and has since deleted stay deleted.
+const seenSets = new Set(), seenFolders = new Set();
+const persistSets = () => db.then(d => new Promise(ok => {
+  const tx = d.transaction('k', 'readwrite'), o = tx.objectStore('k');
+  tx.oncomplete = () => ok(); tx.onerror = tx.onabort = () => { saveFail(); ok(); };
+  o.get('sets').onsuccess = e1 => o.get('folders').onsuccess = e2 => {
+    (Array.isArray(e1.target.result) ? e1.target.result : []).forEach(x => { if (x && x.id && !seenSets.has(x.id) && !sets.some(y => y.id === x.id)) sets.push(x); });
+    (Array.isArray(e2.target.result) ? e2.target.result : []).forEach(f => { if (f && f.id && !seenFolders.has(f.id) && !folders.some(y => y.id === f.id)) folders.push(f); });
+    sets.forEach(x => seenSets.add(x.id)); folders.forEach(f => seenFolders.add(f.id));
+    o.put(sets, 'sets'); o.put(folders, 'folders'); o.put(tagLabels, 'tags');
+  };
+})).catch(() => saveFail());
 function loadSets() {
   return Promise.all([idbGet('sets'), idbGet('set'), idbGet('folders'), idbGet('tags')]).then(([s, old, f, tl]) => {
+    (s || []).forEach(x => x && seenSets.add(x.id)); (f || []).forEach(x => x && seenFolders.add(x.id));
     sets = s && s.length ? s : [{ id: crypto.randomUUID(), name: old ? 'My questions' : 'My first set', questions: old || [] }];
     folders = cleanFolders(f); tidyFolders();
     tagLabels = tl && typeof tl === 'object' && !Array.isArray(tl) ? tl : {};
@@ -587,7 +601,7 @@ async function checkShared(after) { // call after loadSets(); a colleague's link
 function downloadJSON(name, data) { const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })), download: name }); a.click(); }
 const exportSets = list => downloadJSON('draw-it-out-question-sets.json', list);
 // Every question in the file goes through the same validator as "Build with AI": good ones are added, bad ones are skipped and listed.
-async function importSetsFile(file) {
+async function importSetsFile(file, folder) {
   let sets;
   try { const data = JSON.parse(await file.text()); const r = SK.parseSets(data); if (r.error) throw 0; sets = SK.checkSets(r.sets); }
   catch { tell('Choose a file that was saved with Export on the Question sets tab.', { title: 'That file is not a Draw It Out question set' }); return null; }
@@ -595,7 +609,7 @@ async function importSetsFile(file) {
   sets.forEach(s => {
     s.rows.forEach(r => { if (!r.q) skipped.push((sets.length > 1 ? '"' + s.name + '", ' : '') + 'question ' + r.n + ': ' + r.problems.join('; ')); });
     const qs = s.rows.filter(r => r.q).map(r => r.q);
-    if (qs.length) { last = addSet(s.name, qs, undefined, s.tags); nq += qs.length; }
+    if (qs.length) { last = addSet(s.name, qs, folder, s.tags); nq += qs.length; }
     if (s.extra) skipped.push((sets.length > 1 ? '"' + s.name + '": ' : '') + s.extra + ' more questions were left out (a set holds at most ' + SK.MAX_QS + ')');
   });
   if (!last) { tell(skipped.slice(0, 12).join('\n') || 'It has no usable questions.', { title: 'Nothing could be imported' }); return null; }
