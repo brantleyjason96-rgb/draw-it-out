@@ -71,6 +71,12 @@ How the import works:
 
 ## Build phases
 
+**Status: Phases 1 and 2 are built** (`testmode.js`, `public/tests.html`, `public/tests.js`, `public/teststu.js`; 14 server tests). Not built yet: the Gradebook (Phase 3), the Classroom / Forms import (Phase 4) and drawing export (Phase 5). The Results tab on the Tests page already shows each student's Part B total out of the possible points, and the record is saved in this browser (IndexedDB `tests`), so Phase 3 starts from real data. Differences from the text below:
+- Drawings are scored with a row of buttons (0 up to the question's points), not number keys.
+- A test restores itself after a server restart (the teacher page starts it again with the time that is left; each student device sends its own answers back once). Points the teacher had already given have to be given again. The teacher's browser does not keep a copy of student answers; it keeps the test, the totals and the comments.
+- The words on the student's test screens are English only for now; the `i18n.js` table does not cover them yet.
+- Drawings are not kept after the test is closed (the saved record has points and comments only).
+
 **Phase 1: Assessment mode**
 - Off in this mode: team points, Pulse, auto-reveal, leaderboard, projector of student work.
 - Students move through questions at their own pace; the whole test is timed; extra time can be set per student.

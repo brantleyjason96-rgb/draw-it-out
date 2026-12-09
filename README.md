@@ -116,6 +116,14 @@ Environment variables: `PORT` (default 3000), `MAX_ROOMS` (default 200), `MAX_PE
 - Two options, off by default and remembered per class: **Freeze the class when time is up** and **Start this timer with every new question**.
 - The projector shows the digits in its footer on every view and full-screen when nothing else is showing, with an optional soft chime (projector only, off by default).
 
+## Tests (scored, self-paced)
+- **Class screen → Tests** (or `/tests`) turns a question set into a scored test. Pick the questions and what each is worth, add an optional time limit, and press **Start test**. Students join with the class code as usual, work through the questions in any order, and **Hand in**.
+- **Scoring:** Sort and Place it questions score themselves (points are shared across cards or pieces, so 3 of 4 cards in the right lane is 3/4 of the points). A Draw question is scored by you, one question across the whole class at a time, with a private comment. A Draw question with nothing drawn is worth 0 without you opening it.
+- **What students see:** only their own score, never which questions they missed and never your comments. A test with no Draw questions shows the score as soon as they hand in. With Draw questions they see "your teacher is still grading" until you press **Release scores**.
+- **Off during a test:** team points, Pulse, Freeze, Reveal, the projector and the live-lesson controls. Nothing a student does reaches the projector or other students.
+- **Results** are saved in this browser as you work (`IndexedDB`, store `tests`), with names joined only from your class list. The server forgets the test when you close it.
+- **A server restart does not end a test.** The Tests page starts the same test again with the time that is left, and each student's device sends back its own copy of their answers (once, and only if the server has none of theirs). Scores you had already given have to be given again. See `ASSESSMENT_PLAN.md` for the plan and what is not built yet (Gradebook, Classroom import).
+
 ## Build with AI, and tags
 - **Question sets → New set → Build with AI** writes a prompt (type, learning goal, tags, grade, 3 to 10 questions, language support, lanes and cards for sort questions). Paste it into any AI tool, paste the answer back, and the app checks it. **The app never calls an AI service**: no key, no cost, no student data.
 - The check uses one validator (`public/sortkit.js`, a copy of the server's limits) shared with the question editor and file import. Problems are listed per question in plain words and the good questions can be added while the bad ones are skipped.
