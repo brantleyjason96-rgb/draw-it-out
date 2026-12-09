@@ -76,6 +76,7 @@ How the import works:
 - A test restores itself after a server restart (the teacher page starts it again with the time that is left; each student device sends its own answers back once). Points the teacher had already given have to be given again. The teacher's browser does not keep a copy of student answers; it keeps the test, the totals and the comments.
 - The words on the student's test screens are English only for now; the `i18n.js` table does not cover them yet.
 - Drawings are not kept after the test is closed (the saved record has points and comments only).
+- Closing a test also saves a CSV to Downloads, and the backup file (with class lists) includes saved test results.
 
 **Phase 1: Assessment mode**
 - Off in this mode: team points, Pulse, auto-reveal, leaderboard, projector of student work.

@@ -106,7 +106,7 @@ const savePeriods = () => { store.do_periods = JSON.stringify(periods); };
 const periodOf = c => periods.find(p => p.code === c);
 function currentCode(want) { const p = periodOf(want) || periodOf(store.do_tcode) || periods[0]; store.do_tcode = p.code; savePeriods(); return p.code; }
 function newPeriod(name) { let c; do c = rnd(); while (periods.some(p => p.code === c)); periods.push({ name: String(name).slice(0, 40), code: c }); savePeriods(); return c; }
-function removePeriod(code) { lessonsDeleteFor(code); periods = periods.filter(p => p.code !== code); store.removeItem('do_team_' + code); if (!periods.length) periods = [{ name: 'My class', code: rnd() }]; savePeriods(); store.do_tcode = periods[0].code; }
+function removePeriod(code) { lessonsDeleteFor(code); testsDeleteFor(code); periods = periods.filter(p => p.code !== code); store.removeItem('do_team_' + code); if (!periods.length) periods = [{ name: 'My class', code: rnd() }]; savePeriods(); store.do_tcode = periods[0].code; }
 const hostKey = () => store.do_tkey || (store.do_tkey = crypto.randomUUID());
 
 // ---- teams, class list and scores, one set per class period ----
@@ -309,6 +309,28 @@ const lessonPut = rec => idbDo((d, ok) => { const tx = d.transaction('lessons', 
 // test results (Tests mode): one record per test, kept in this browser like lesson history
 const testPut = rec => idbDo((d, ok) => { const tx = d.transaction('tests', 'readwrite'); tx.objectStore('tests').put(rec); tx.oncomplete = () => ok(true); tx.onerror = tx.onabort = () => ok(false); });
 const testsAll = () => idbDo((d, ok) => { const r = d.transaction('tests').objectStore('tests').getAll(); r.onsuccess = () => ok(r.result || []); r.onerror = () => ok([]); }).then(x => x || []);
+const testsDeleteFor = code => idbDo((d, ok) => {
+  const tx = d.transaction('tests', 'readwrite'), st = tx.objectStore('tests');
+  st.openCursor().onsuccess = e => { const c = e.target.result; if (!c) return; if (c.value.code === code) c.delete(); c.continue(); };
+  tx.oncomplete = () => ok(true); tx.onerror = tx.onabort = () => ok(false);
+});
+// a saved test result read back from a backup file: anything that is not the expected shape is dropped
+const cleanTest = r => {
+  if (!r || typeof r !== 'object' || typeof r.id !== 'string' || r.id.length > 80 || !/^[A-Z0-9]{4,10}$/.test(r.code) || !Number.isFinite(r.at)) return null;
+  const s = (v, k) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, k), n = (v, hi) => (Number.isFinite(v) && v >= 0 && v <= hi ? v : null);
+  const qs = (Array.isArray(r.qs) ? r.qs : []).slice(0, 40).map(q => q && typeof q === 'object' ? { kind: ['sort', 'pieces', 'draw'].includes(q.kind) ? q.kind : 'draw', pts: n(q.pts, 100) || 0, text: s(q.text, 140) } : null).filter(Boolean);
+  if (!qs.length) return null;
+  const students = (Array.isArray(r.students) ? r.students : []).slice(0, 200).map(x => x && typeof x === 'object' ? ({
+    rid: typeof x.rid === 'string' && x.rid.length <= 20 ? x.rid : null, name: s(x.name, 60), per: qs.map((q, i) => n((x.per || [])[i], 1000)), c: qs.map((q, i) => s((x.c || [])[i], 300)),
+    total: n(x.total, 100000) || 0, of: n(x.of, 100000) || 0, done: !!x.done, graded: !!x.graded
+  }) : null).filter(Boolean);
+  return { id: r.id, code: r.code, className: s(r.className, 40), title: s(r.title, 80) || 'Test', at: r.at, state: r.state === 'ended' ? 'ended' : 'open', released: !!r.released, hasDraw: !!r.hasDraw, qs, students, saved: Number.isFinite(r.saved) ? r.saved : r.at };
+};
+async function testsMerge(list) { // restore: add results that are not already here
+  const have = new Set((await testsAll()).map(r => r.id)); let n = 0;
+  for (const raw of Array.isArray(list) ? list : []) { const r = cleanTest(raw); if (r && !have.has(r.id) && await testPut(r)) n++; }
+  return n;
+}
 const lessonsAll = () => idbDo((d, ok) => { const r = d.transaction('lessons').objectStore('lessons').getAll(); r.onsuccess = () => ok(r.result || []); r.onerror = () => ok([]); }).then(x => x || []);
 function lessonsWhere(test, change) { // run over every record: change(rec) returns a new record, or null to delete it
   return idbDo((d, ok) => {
@@ -617,7 +639,7 @@ async function doBackup() {
   if (pick === null) return;
   const withNames = pick;
   const data = { app: 'draw-it-out', v: 1, saved: new Date().toISOString(), sets, folders, tagLabels, periods, active: store.do_active, teams: {} };
-  if (withNames) { periods.forEach(p => { const t = loadTM(p.code); if (t.teams.length || t.roster.length) data.teams[p.code] = t; }); data.lessons = await lessonsAll(); } // lesson history holds names, so it goes in only with the class lists
+  if (withNames) { periods.forEach(p => { const t = loadTM(p.code); if (t.teams.length || t.roster.length) data.teams[p.code] = t; }); data.lessons = await lessonsAll(); data.tests = await testsAll(); } // lesson history and test results hold names, so they go in only with the class lists
   downloadJSON('draw-it-out-backup-' + new Date().toISOString().slice(0, 10) + '.json', data);
   store.do_lastbackup = Date.now();
 }
@@ -634,8 +656,8 @@ async function doRestore(file, after) {
       periods.push({ name: String(x.name || 'Restored class').slice(0, 40), code: x.code }); np++;
       if (d.teams && d.teams[x.code]) saveTM(x.code, cleanTM(d.teams[x.code]));
     });
-    const nl = await lessonsMerge(d.lessons);
-    await persistSets(); savePeriods(); await tell(ns + ' question set(s) and ' + np + ' class period(s) added' + (nl ? ', and ' + nl + ' saved lesson' + (nl === 1 ? '' : 's') : '') + '.', { title: 'Backup restored' }); after && after();
+    const nl = await lessonsMerge(d.lessons), nt = await testsMerge(d.tests);
+    await persistSets(); savePeriods(); await tell(ns + ' question set(s) and ' + np + ' class period(s) added' + (nl ? ', ' + nl + ' saved lesson' + (nl === 1 ? '' : 's') : '') + (nt ? ', ' + nt + ' test result' + (nt === 1 ? '' : 's') : '') + '.', { title: 'Backup restored' }); after && after();
   } catch { tell('Choose a file made with Back up everything.', { title: 'That file is not a Draw It Out backup' }); }
 }
 

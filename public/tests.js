@@ -220,7 +220,9 @@ function endTest() {
 async function closeTest() {
   const un = stu.filter(s => !s.graded).length;
   if (!await ask((un ? un + ' student' + (un === 1 ? ' still has' : 's still have') + ' unscored drawings. ' : '') + 'Students go back to the class. The results stay saved in this browser under Past tests.', { title: 'Close this test?', ok: 'Close test', cancel: 'Not yet' })) return;
-  await flush(); closing = true; store.removeItem(DEF); ws.send({ t: 'tclose' });
+  await flush(); closing = true; store.removeItem(DEF);
+  downloadResults(record()); toast('Results saved to your Downloads as a CSV file. Keep it with your other grade records.');
+  ws.send({ t: 'tclose' });
 }
 
 // ---- 3. grading ----
@@ -307,7 +309,23 @@ function renderResults(body) {
   if (!r.students.length) return body.append(h('p', { className: 'empty', textContent: 'No students yet.' }));
   const ok = r.students.filter(s => s.graded), avg = ok.length ? ok.reduce((a, s) => a + s.total, 0) / ok.length : 0;
   body.append(h('p', { className: 'tnote', textContent: 'Part B totals, ready to type into Skyward. ' + ok.length + ' of ' + r.students.length + ' are fully scored' + (ok.length ? '. Average ' + num(avg) + ' of ' + num(ok[0].of) + ' (' + pct(avg, ok[0].of) + ').' : '.') }),
-    resultsTable(r.students, r.qs), h('p', { className: 'tnote', textContent: 'Saved in this browser as you work. Nothing here leaves your computer.' }));
+    h('div', { className: 'tfoot' }, h('button', { className: 'b', type: 'button', textContent: 'Download results (CSV)', onclick: () => downloadResults(r) })),
+    resultsTable(r.students, r.qs), h('p', { className: 'tnote', textContent: 'Saved in this browser as you work. Closing the test also saves a CSV copy to your Downloads, and Back up everything (with class lists) includes these results. Nothing here goes to the server.' }));
+}
+
+// ---- a results file: opens in Excel or Google Sheets, and is the copy that lives outside this browser ----
+function testCsv(r) {
+  const pos = r.students.reduce((a, s) => Math.max(a, s.of), 0) || r.qs.reduce((a, q) => a + q.pts, 0);
+  const out = [['Draw It Out: test results'], ['Test', r.title], ['Class', r.className + ' (' + r.code + ')'], ['Date', new Date(r.at).toISOString().slice(0, 10)], ['Points possible', num(pos)], [],
+    ['Student', ...r.qs.map((q, i) => 'Q' + (i + 1) + ' (' + num(q.pts) + ') ' + KIND[q.kind]), 'Total', 'Possible', 'Percent', 'Status']];
+  r.students.forEach(s => out.push([s.name, ...s.per.map(p => (p == null ? '' : num(p))), num(s.total), num(s.of), s.of ? Math.round(100 * s.total / s.of) + '%' : '', !s.graded ? 'Needs scoring' : s.done ? 'Scored' : 'Not handed in']));
+  const cm = []; r.students.forEach(s => s.c.forEach((c, i) => c && cm.push([s.name, 'Q' + (i + 1), c])));
+  if (cm.length) out.push([], ['Your comments (students never see these)'], ['Student', 'Question', 'Comment'], ...cm);
+  return SK.csv(out);
+}
+function downloadResults(r) {
+  const slug = r.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'test';
+  h('a', { href: URL.createObjectURL(new Blob([testCsv(r)], { type: 'text/csv' })), download: 'draw-it-out-' + slug + '-' + r.code + '-' + new Date(r.at).toISOString().slice(0, 10) + '.csv' }).click();
 }
 
 // ---- past tests (saved in this browser) ----
@@ -323,7 +341,7 @@ function pastCard() {
 }
 function viewPast(r) {
   const w = h('div', { className: 'twrap' }, h('div', { className: 'thead' }, h('div', {}, h('h2', { textContent: r.title }), h('div', { className: 'tnote', style: 'padding:0;background:none', textContent: new Date(r.at).toLocaleString() })),
-    h('button', { className: 'b', textContent: 'Back', onclick: render })), h('div', { className: 'tnote', textContent: 'Saved in this browser.' }), resultsTable(r.students, r.qs));
+    h('div', { className: 'trow' }, h('button', { className: 'b', textContent: 'Download results (CSV)', onclick: () => downloadResults(r) }), h('button', { className: 'b', textContent: 'Back', onclick: render }))), h('div', { className: 'tnote', textContent: 'Saved in this browser.' }), resultsTable(r.students, r.qs));
   main.replaceChildren(w);
 }
 
