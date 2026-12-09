@@ -199,6 +199,8 @@ table.t td.num,table.t th.num{text-align:right;font-variant-numeric:tabular-nums
 .gb .typed{display:inline-block;min-width:64px;padding:4px 10px;border:1px dashed var(--c-control);border-radius:var(--r-sm);background:#fff;text-align:right;font-variant-numeric:tabular-nums}
 .gb tbody tr.row{cursor:pointer}
 .gb tbody tr.row:hover td{background:var(--c-primary-soft)}
+.mock-inline{margin:0 0 12px}
+.callout.bad2{background:var(--c-bad-soft);border:1px solid var(--c-bad-line);color:var(--c-bad-strong)}
 .mathbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;font-size:var(--fs-sm)}
 .entl{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:var(--fs-sm);min-height:36px}
 .entl input{width:18px;height:18px}
@@ -283,7 +285,7 @@ function earth(v) {
 const QUAL = [0, 1, 0, 2, 1, 3, 0, 1];
 
 /* ---------- state ---------- */
-let S = { screen: 'tests', hour: 1, hand: false, sc: [4, 3, null, 4, 2, 1, 4, 4], gq: 2, setupHours: [1, 1, 0], stu: 'Ben T.', imp: false, mth: false, ent: { 'Ava M.': 1, 'Ben T.': 1, 'Dev P.': 1 } };
+let S = { screen: 'tests', hour: 1, hand: false, sc: [4, 3, null, 4, 2, 1, 4, 4], gq: 2, setupHours: [1, 1, 0], stu: 'Ben T.', imp: false, impm: 'empty', sres: '', ent: { 'Ava M.': 1, 'Ben T.': 1, 'Dev P.': 1 } };
 
 /* ---------- screens ---------- */
 function tests() {
@@ -317,7 +319,7 @@ function setup() {
     <div class="hours">${HOURS.map((x, i) => `<label class="hopt"><input type="checkbox" data-h="${i}" ${h[i] ? 'checked' : ''}> ${x.n} <span class="mut" style="font-weight:500">${x.total} students</span><span class="code">${x.code}</span></label>`).join('')}</div>
     <div class="callout good" style="margin-top:12px">${ic('check')}<div>Each hour is its own class, so each keeps its own class list and code. Scores are filed under each student in that class list, on this computer.</div></div></section>
    <section class="card" style="margin-top:16px"><h3 style="font-size:var(--fs-xl);margin-bottom:4px">Rules</h3>
-    ${[['Students go at their own pace', 'They move between questions freely until they hand in.', 1, 0], ['Time limit: 40 minutes', 'Everyone sees the same clock. Add extra minutes for one student later.', 1, 0], ['Lock a name once someone joins', 'A second device cannot join as the same student until you release it.', 1, 0], ['Show students their score', 'Off. You can release scores and comments after grading.', 0, 0], ['Team points, Pulse, reveal, projector', 'Off in tests so nothing leaks.', 0, 1]].map(r => `<div class="sw"><button class="tog" role="switch" aria-checked="${!!r[2]}" ${r[3] ? 'disabled' : ''} aria-label="${r[0]}"></button><div><b>${r[0]}</b><p>${r[1]}</p></div></div>`).join('')}</section></aside></div>`;
+    ${[['Students go at their own pace', 'They move between questions freely until they hand in.', 1, 0], ['Time limit: 40 minutes', 'Everyone sees the same clock. Add extra minutes for one student later.', 1, 0], ['Lock a name once someone joins', 'A second device cannot join as the same student until you release it.', 1, 0], ['Show students their score', 'Right away when every question scores itself. After you finish grading when there are drawings. Never shows which questions were missed.', 1, 0], ['Send my drawing comments too', 'Off. Turn on to show your comments with the score.', 0, 0], ['Team points, Pulse, reveal, projector', 'Off in tests so nothing leaks.', 0, 1]].map(r => `<div class="sw"><button class="tog" role="switch" aria-checked="${!!r[2]}" ${r[3] ? 'disabled' : ''} aria-label="${r[0]}"></button><div><b>${r[0]}</b><p>${r[1]}</p></div></div>`).join('')}</section></aside></div>`;
 }
 
 function monitor() {
@@ -339,7 +341,7 @@ function monitor() {
 
 function student() {
   const open = S.hand;
-  return `<div class="annot" style="text-align:center;margin:0 0 12px">What a student sees on a Chromebook. Compare with the live class screen: no team name, no Pulse buttons, no reveal. <button class="b sm" data-hand="1">Show “Hand in” step</button></div>
+  return `<div class="annot" style="text-align:center;margin:0 0 12px">What a student sees on a Chromebook. Compare with the live class screen: no team name, no Pulse buttons, no reveal. <span class="mseg" style="vertical-align:middle"><button data-hand="1">Hand-in step</button><button data-sres="score">Score right away</button><button data-sres="wait">Waiting for drawings</button></span></div>
   <div class="win"><div class="sq"><div class="qt"><small>Question 3 of 6 · 4 points</small>Draw a cross-section of Earth and <b>label the four layers</b>: crust, mantle, outer core, inner core.</div>
    <div class="tm"><span class="pill">${ic('clock')} 22:10 left</span><span class="saved">${ic('check')} Saved</span></div></div>
    <div class="smid"><div class="rail">${[['pen', 'Pen'], ['eraser', 'Eraser'], ['text', 'Text'], ['hand', 'Move']].map((t, i) => `<button class="tool" aria-pressed="${i === 0}">${ic(t[0])}<span>${t[1]}</span></button>`).join('')}</div>
@@ -347,7 +349,7 @@ function student() {
    <div class="sbar"><div class="qnav" aria-label="Questions"><button class="b sm" aria-label="Previous question">‹ Back</button>
     ${[1, 2, 3, 4, 5, 6].map(n => `<span class="qn ${n === 3 ? 'cur' : n < 3 ? 'done' : n === 5 ? 'flag' : ''}" title="${n === 5 ? 'Not answered yet' : ''}">${n}</span>`).join('')}<button class="b sm" aria-label="Next question">Next ›</button></div>
     <span style="flex:1"></span><span class="mut" style="font-size:var(--fs-sm)">1 question not answered</span><button class="b pri" data-hand="1">Hand in</button></div>
-   ${open ? `<div class="scrim"><div class="dlg" role="dialog" aria-label="Hand in your test"><h2>Hand in your test?</h2><p style="margin:0">You have <b>1 question not answered</b> (question 5). After you hand in you cannot change your answers.</p><div class="acts"><button class="b" data-hand="0">Keep working</button><button class="b pri" data-hand="0" data-note="Handed in. Your teacher has your answers.">Hand in</button></div></div></div>` : ''}</div>`;
+   ${S.sres ? resCard() : ''}${open ? `<div class="scrim"><div class="dlg" role="dialog" aria-label="Hand in your test"><h2>Hand in your test?</h2><p style="margin:0">You have <b>1 question not answered</b> (question 5). After you hand in you cannot change your answers.</p><div class="acts"><button class="b" data-hand="0">Keep working</button><button class="b pri" data-hand="0" data-note="Handed in. Your teacher has your answers.">Hand in</button></div></div></div>` : ''}</div>`;
 }
 
 function grade() {
@@ -382,7 +384,7 @@ function gb() {
   return `<div class="head"><div><h1>Gradebook</h1><p class="mut">Import your Google Classroom scores. The totals are figured here, and you type them into Skyward.</p></div>
    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b pri" data-imp="1">${ic('dl')} Import Classroom scores</button></div></div>
   <div class="tabsub" role="tablist">${HOURS.map((x, i) => `<button role="tab" data-hr="${i}" aria-selected="${S.hour === i}">${x.n}</button>`).join('')}</div>
-  <div class="card mathbar"><div><b>How totals are figured:</b> Part A (20) + Part B (25) = <b>45 points</b> · whole numbers · a missing part leaves the total blank</div><button class="b sm" data-mth="1">Change</button></div>
+  <div class="card mathbar"><div><b>How totals are figured:</b> Part A (20) + Part B (25) = <b>45 points</b>. A missing part leaves the total blank.</div></div>
   <div class="statrow" style="margin:12px 0"><div class="stat"><b>${ready.length}</b><span>totals ready</span></div><div class="stat"><b>${entered} of ${ready.length}</b><span>entered in Skyward</span></div><div class="stat"><b>${GB.length - ready.length}</b><span>waiting on a score</span></div></div>
   <div class="ov"><table class="t gb"><thead><tr><th rowspan="2">Student</th><th class="grp sep">Layers quiz</th><th class="grp sep" colspan="3">Unit 4: Plate tectonics</th><th class="grp sep" rowspan="2" style="vertical-align:bottom">In Skyward</th></tr>
    <tr><th class="sep num">Score</th><th class="sep num">Part A (Google Classroom)</th><th class="num">Part B (Draw It Out)</th><th class="num">Total</th></tr></thead><tbody>
@@ -391,32 +393,32 @@ function gb() {
     <td class="sep" style="text-align:center">${r[3] === 'ok' && r[1] !== '' ? `<label class="entl"><input type="checkbox" data-ent="${r[0]}" ${S.ent[r[0]] ? 'checked' : ''} aria-label="Entered ${r[0]} in Skyward"> Entered</label>` : ''}</td></tr>`).join('')}
    <tr class="avg"><td>Class average (finished)</td><td class="sep num">10.2 / 12</td><td class="sep num">16.3 / 20</td><td class="num">${avgB} / 25</td><td class="num">—</td><td class="sep"></td></tr></tbody></table></div>
   <p class="annot">Showing 10 of 26 students in ${hr}, in class-list order. Scores are imported and added up on this computer. Nothing is uploaded, and the app never writes into Skyward. Tick “Entered” as you go so you can stop and come back. Click a student to see every question.</p>
-  ${S.imp ? impDialog() : ''}${S.mth ? mathDialog() : ''}`;
+  ${S.imp ? impDialog() : ''}`;
 }
 
 function impDialog() {
+  const empty = S.impm === 'empty';
+  const rows = [['12martinea@example.org', 'Ava M.', '18'], ['13thompsob@example.org', 'Ben T.', '16'], ['12pateld@example.org', 'Dev P.', '19'], ['13garciam@example.org', '', '17']];
   return `<div class="modal"><div class="dlg wide" role="dialog" aria-label="Import scores from Google Classroom"><h2>Import scores from Google Classroom</h2>
-   <p class="mut" style="margin:0 0 14px;font-size:var(--fs-sm)">Choose the grades file you downloaded from Google Classroom. It is read on this computer and matched to your class list. Nothing is uploaded.</p>
-   <div class="field"><span class="lbl">File</span><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="chip">unit-4-part-a-grades.csv</span><button class="b sm" data-note="Opens the file chooser">Choose another</button></div></div>
+   <p class="mut" style="margin:0 0 12px;font-size:var(--fs-sm)">Choose the grades file you downloaded from Google Classroom. It is read on this computer and matched to your class list by <b>email</b>. Nothing is uploaded.</p>
+   <div class="mock-inline"><span class="mseg"><button data-impm="empty" aria-pressed="${empty}">Your file (no scores in it)</button><button data-impm="ok" aria-pressed="${!empty}">A file with scores</button></span></div>
+   <div class="field"><span class="lbl">File</span><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="chip">${empty ? 'Unit 4 Quiz 4.csv' : 'unit-4-quiz-4-grades.csv'}</span><button class="b sm" data-note="Opens the file chooser">Choose another</button></div></div>
    <div style="display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:12px"><div class="field"><label for="ia">These are scores for</label><select id="ia"><option>Unit 4: Part A (Google Form)</option><option>Layers quiz</option></select></div><div class="field"><label for="ip">Points possible</label><input type="text" id="ip" value="20" style="min-height:44px;padding:0 10px;border:1px solid var(--c-control);border-radius:var(--r-md)"></div></div>
-   <div class="callout good">${ic('check')}<div><b>24 of 26 students matched</b> by name to your 3rd Hour class list.</div></div>
-   <div class="ov" style="margin-top:10px"><table class="t"><thead><tr><th>Name in the file</th><th>Matched to</th><th class="num">Score</th></tr></thead><tbody>
-    ${[['Martinez, Ava', 'Ava M.', 18], ['Thompson, Ben', 'Ben T.', 16], ['Patel, Dev', 'Dev P.', 19]].map(r => `<tr><td>${r[0]}</td><td><span class="chip good">${ic('check')} ${r[1]}</span></td><td class="num">${r[2]}</td></tr>`).join('')}
-    <tr><td>Garcia, Mia</td><td><select aria-label="Match Garcia, Mia to a student" style="min-height:36px"><option>Choose a student…</option><option>Gabe L.</option><option>Hana W.</option></select></td><td class="num">17</td></tr></tbody></table></div>
-   <p class="annot" style="margin:6px 0 10px">First 4 of 25 rows.</p>
-   <div class="callout warn">${ic('info')}<div><b>2 things to look at:</b><br>• <b>Garcia, Mia</b> is not on your class list. Pick who it is, or skip the row.<br>• <b>Eli S.</b> is on your class list but has no score in the file. Their Part A stays blank.</div></div>
-   <div class="acts"><button class="b" data-imp="0">Cancel</button><button class="b pri" data-imp="0" data-note="Imported 24 scores for Part A">Import 24 scores</button></div></div></div>`;
+   ${empty ? `<div class="callout bad2">${ic('info')}<div><b>There are no scores in this file.</b> The Grade column is empty for all 30 students. 26 are marked <b>Done</b> and 4 <b>Not done</b>, and the name columns are empty too, so students are matched by email.<br><br>Scores usually appear here after the quiz grades are imported into the Classroom assignment. You can also choose the Google Form's own results file instead; it has an email and a Score for each student.</div></div>
+   <div class="callout good" style="margin-top:10px">${ic('check')}<div><b>30 of 30 students matched</b> by email to your 3rd Hour class list. <b>Not done</b> students will show “Not done” in Part A.</div></div>`
+   : `<div class="callout good">${ic('check')}<div><b>29 of 30 students matched</b> by email to your 3rd Hour class list.</div></div>
+   <div class="ov" style="margin-top:10px"><table class="t"><thead><tr><th>Email in the file</th><th>Matched to</th><th class="num">Score</th></tr></thead><tbody>
+    ${rows.map(r => `<tr><td>${r[0]}</td><td>${r[1] ? `<span class="chip good">${ic('check')} ${r[1]}</span>` : `<select aria-label="Match ${r[0]} to a student" style="min-height:36px"><option>Choose a student…</option><option>Gabe L.</option><option>Hana W.</option></select>`}</td><td class="num">${r[2]}</td></tr>`).join('')}</tbody></table></div>
+   <p class="annot" style="margin:6px 0 10px">First 4 of 30 rows.</p>
+   <div class="callout warn">${ic('info')}<div><b>1 thing to look at:</b> the last email is not on your class list. Pick who it is, or skip the row.</div></div>`}
+   <div class="acts"><button class="b" data-imp="0">Cancel</button>${empty ? '<button class="b pri" disabled style="opacity:.5;cursor:default">Import scores</button>' : '<button class="b pri" data-imp="0" data-note="Imported 29 scores for Part A">Import 29 scores</button>'}</div></div></div>`;
 }
 
-function mathDialog() {
-  return `<div class="modal"><div class="dlg wide" role="dialog" aria-label="How totals are figured"><h2>How totals are figured</h2>
-   <p class="mut" style="margin:0 0 14px;font-size:var(--fs-sm)">Pick how Part A and Part B become one number. The example uses Ben T. (Part A 16 of 20, Part B 20 of 25).</p>
-   <div class="field">
-    <label class="hopt" style="min-height:64px"><input type="radio" name="mth" checked><span><b>Add the points</b><br><span class="mut" style="font-weight:500;font-size:var(--fs-sm)">16 + 20 = <b>36 out of 45</b> (80%)</span></span></label>
-    <label class="hopt" style="min-height:64px"><input type="radio" name="mth"><span><b>Weight each part</b> &nbsp; Part A <input value="50" aria-label="Part A weight percent" style="width:52px;min-height:32px;text-align:center"> % · Part B <input value="50" aria-label="Part B weight percent" style="width:52px;min-height:32px;text-align:center"> %<br><span class="mut" style="font-weight:500;font-size:var(--fs-sm)">80% × 50 + 80% × 50 = <b>80%</b></span></span></label>
-    <label class="hopt" style="min-height:64px"><input type="radio" name="mth"><span><b>Scale to a Skyward assignment</b> &nbsp; out of <input value="50" aria-label="Points possible in Skyward" style="width:60px;min-height:32px;text-align:center"><br><span class="mut" style="font-weight:500;font-size:var(--fs-sm)">36 of 45 becomes <b>40 out of 50</b></span></span></label></div>
-   <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><div class="field"><label for="rd">Round to</label><select id="rd"><option>Whole number</option><option>One decimal</option></select></div><div class="field"><label for="ms">If a part is missing</label><select id="ms"><option>Leave the total blank</option><option>Count the missing part as 0</option></select></div></div>
-   <div class="acts"><button class="b" data-mth="0">Cancel</button><button class="b pri" data-mth="0" data-note="Totals will use these rules">Save rules</button></div></div></div>`;
+function resCard() {
+  const wait = S.sres === 'wait';
+  return `<div class="scrim"><div class="dlg" role="status" style="text-align:center">
+   ${wait ? `<h2>You handed in your test</h2><p style="margin:0 0 6px">Your teacher is still grading your drawings. Your score will show here when it is ready.</p><p class="mut" style="margin:0;font-size:var(--fs-sm)">Keep this page open.</p>`
+    : `<h2>You handed in your test</h2><div class="sbig" style="margin:10px 0 2px">20 / 25</div><div class="chip good" style="margin-bottom:12px">80%</div><p class="mut" style="margin:0;font-size:var(--fs-sm)">This is your score for Part B. Your teacher adds it to the rest of your test.</p>`}</div></div>`;
 }
 
 function stu() {
@@ -441,7 +443,7 @@ function render() {
 }
 let tt; const note = m => { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => (t.hidden = true), 2600); };
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-s],[data-go],[data-note],[data-hr],[data-hand],[data-gq],[data-sc],[data-ent],[data-imp],[data-mth],[data-stu],.tog,[data-h]');
+  const t = e.target.closest('[data-s],[data-go],[data-note],[data-hr],[data-hand],[data-sres],[data-gq],[data-sc],[data-ent],[data-imp],[data-impm],[data-stu],.tog,[data-h]');
   if (!t) return;
   if (t.dataset.ent) { S.ent[t.dataset.ent] = t.checked ? 1 : 0; render(); return; }
   if (t.matches('.tog')) { if (!t.disabled) t.setAttribute('aria-checked', t.getAttribute('aria-checked') !== 'true'); return; }
@@ -449,12 +451,13 @@ document.addEventListener('click', e => {
   if (t.dataset.s) S.screen = t.dataset.s;
   else if (t.dataset.go) S.screen = t.dataset.go;
   else if (t.dataset.hr) S.hour = +t.dataset.hr;
-  else if (t.dataset.hand != null) S.hand = t.dataset.hand === '1';
+  else if (t.dataset.hand != null) { S.hand = t.dataset.hand === '1'; S.sres = ''; }
+  else if (t.dataset.sres != null) { S.sres = t.dataset.sres; S.hand = false; }
   else if (t.dataset.gq) S.gq = +t.dataset.gq;
   else if (t.dataset.sc) { const [i, n] = t.dataset.sc.split(':').map(Number); S.sc[i] = S.sc[i] === n ? null : n; }
   else if (t.dataset.stu) { S.stu = t.dataset.stu; S.screen = 'stu'; }
   else if (t.dataset.imp != null) S.imp = t.dataset.imp === '1';
-  else if (t.dataset.mth != null) S.mth = t.dataset.mth === '1';
+  else if (t.dataset.impm != null) S.impm = t.dataset.impm;
   if (t.dataset.note) note(t.dataset.note);
   render();
 });
