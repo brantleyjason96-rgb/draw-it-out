@@ -1141,6 +1141,24 @@ await test('mastery: confidence against mastery finds green-but-low and red-but-
   assert.equal(b.withConf, 4, 'confidence with a score behind it');
 });
 
+await test('mastery: dashboard views: weakest skill first, trends, keep-an-eye-on, ideas to reteach, student-by-skill grid', () => {
+  const L = [les(6, { q: 'A', kind: 'sort', tags: ['Cells'], students: [sortSt('ann', 4, 4, { missedIdeas: ['Membrane'] }), sortSt('bo', 1, 4, { missedIdeas: ['Membrane', 'Nucleus'] })] }),
+    les(4, { q: 'B', kind: 'sort', tags: ['Cells'], students: [sortSt('ann', 1, 4, { missedIdeas: ['Nucleus'] }), sortSt('bo', 0, 4, { missedIdeas: ['Membrane'] })] }),
+    les(3, { q: 'C', tags: ['Atoms'], students: [sst('ann', { mark: 'got' }), sst('bo', { mark: 'got' }), sst('cy', { mark: 'not' })] }),
+    les(1, { q: 'D', tags: ['Atoms'], students: [sst('ann', { mark: 'got' }), sst('bo', { mark: 'got' })] })];
+  const b = MK.build(L);
+  assert.deepEqual(b.rows.map(r => r.label), ['Cells', 'Atoms'], 'the skill the class is weakest on comes first');
+  const ann = b.rows[0].people.find(p => p.name === 'ANN'); assert.equal(ann.trend, 'down', '100 then 25: the newest score is far below the earlier one');
+  assert.equal(MK.trendOf([{ at: 1, score: 50 }, { at: 2, score: 60 }]), null); assert.equal(MK.trendOf([{ at: 1, score: 10 }, { at: 2, score: 90 }]), 'up'); assert.equal(MK.trendOf([{ at: 1, score: 10 }]), null);
+  assert.deepEqual(b.help.map(h => h.name), ['BO'], 'ANN is 62% on Cells (newest counts double): Getting there, slipping, but not Not yet');
+  assert.deepEqual(b.watch.map(w => [w.name, w.reasons[0].label, w.reasons[0].value]), [['CY', 'Atoms', 0]], 'one low score: watch, not help; students already in help are not repeated');
+  assert.deepEqual(b.topIdeas.map(i => [i.idea, i.misses, i.students, i.tags.join()]), [['Membrane', 3, 2, 'Cells'], ['Nucleus', 2, 2, 'Cells']]);
+  assert.deepEqual(b.grid.cols.map(c => c.label), ['Cells', 'Atoms']); assert.deepEqual(b.grid.rows.map(r => [r.name, r.help]), [['BO', true], ['CY', false], ['ANN', false]], 'help first, then one-low-score students, then lowest average');
+  assert.equal(b.grid.rows[1].cells[0], null, 'no score on a skill is an empty cell'); assert.equal(b.grid.rows[1].cells[1].raw, 0); assert.equal(b.grid.rows[1].cells[1].value, null);
+  assert.deepEqual([b.latest.q, b.latest.avg, b.latest.n], ['D', 100, 2]);
+  const e = MK.build([]); assert.deepEqual([e.watch, e.topIdeas, e.grid.rows, e.latest], [[], [], [], null]);
+});
+
 await test('mastery: date ranges, class filter, and the honest counts of what was measured', () => {
   const L = [les(40, { q: 'old', tags: ['T'], students: [sst('ann', { mark: 'got' })] }), les(10, { q: 'mid', tags: ['T'], students: [sst('ann', { mark: 'got' })] }), les(0.2, { q: 'now', tags: ['T'], students: [sst('ann', { mark: 'not' })] }), { ...les(1, { q: 'other', tags: ['T'], students: [sst('ann', { mark: 'got' })] }), code: 'WXYZ' }, les(2, { q: 'plain', kind: 'draw', tags: [], students: [sst('ann', { pulse: 'g' })] })];
   assert.deepEqual(MK.build(L, { code: 'ABCD', ...MK.range('all', NOW) }).lessons.map(l => l.q), ['old', 'mid', 'plain', 'now']);

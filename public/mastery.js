@@ -33,6 +33,13 @@ const MK = (() => {
   const keysOf = l => { const t = (l.tags || []).map(SK.tagKey).filter(Boolean); return t.length ? [...new Set(t)] : [NOTAG]; };
   const labelOf = (l, k) => (k === NOTAG ? 'Untagged' : (l.tags || []).find(t => SK.tagKey(t) === k) || k);
 
+  // Is the latest score well above or below what came before? pts in time order or not; needs two or more. 'up' / 'down' at a 20-point swing, else null.
+  function trendOf(pts) {
+    const a = pts.slice().sort((x, y) => (x.at || 0) - (y.at || 0)); if (a.length < 2) return null;
+    const last = a[a.length - 1].score, before = a.slice(0, -1), prev = before.reduce((x, p) => x + p.score, 0) / before.length;
+    return last - prev >= 20 ? 'up' : prev - last >= 20 ? 'down' : null;
+  }
+
   // Date ranges: 'week' = since Monday this week, 'month' = the last 30 days, 'all'.
   function range(name, now = Date.now()) {
     if (name === 'all') return { from: 0, to: Infinity };
@@ -66,24 +73,53 @@ const MK = (() => {
     // per tag: each student's number and band, the questions behind it, the ideas most often missed
     const rows = [...tags.values()].map(t => {
       const people = [];
-      students.forEach(s => { const e = s.tags.get(t.key); if (!e) return; const m = mastery(e.pts); people.push({ key: s.key, name: s.name, n: m.n, value: m.value, band: m.band, last: Math.max(...e.pts.map(p => p.at)) }); });
+      students.forEach(s => { const e = s.tags.get(t.key); if (!e) return; const m = mastery(e.pts); people.push({ key: s.key, name: s.name, n: m.n, value: m.value, band: m.band, raw: m.n === 1 ? Math.round(e.pts[0].score) : null, trend: trendOf(e.pts), last: Math.max(...e.pts.map(p => p.at)) }); });
       const counts = { not: 0, getting: 0, secure: 0, nodata: 0 };
       people.forEach(p => { counts[p.band || 'nodata']++; });
       const asked = new Map();                          // idea -> { misses, of }
       t.lessons.filter(l => l.kind === 'sort' || l.model).forEach(l => l.students.forEach(st => { if (!(st.sortPlaced > 0 || st.placePlaced > 0)) return; (st.missedIdeas || []).forEach(i => { const o = asked.get(i) || { idea: i, misses: 0 }; o.misses++; asked.set(i, o); }); }));
       const ideas = [...asked.values()].sort((a, b) => b.misses - a.misses || a.idea.localeCompare(b.idea));
       const qs = t.lessons.map(l => { const sc = l.students.map(st => score(st, l)).filter(x => x != null); return { id: l.id, q: l.q, at: l.at, kind: l.kind, model: !!l.model, n: sc.length, avg: sc.length ? Math.round(sc.reduce((a, b) => a + b, 0) / sc.length) : null }; });
-      return { key: t.key, label: t.label, people: people.sort((a, b) => (a.value ?? 1e3) - (b.value ?? 1e3) || a.name.localeCompare(b.name)), counts, ideas, qs };
-    }).sort((a, b) => (a.key === NOTAG) - (b.key === NOTAG) || b.qs.length - a.qs.length || a.label.localeCompare(b.label));
+      const vals = people.filter(p => p.value != null).map(p => p.value), banded = vals.length;
+      const avg = banded ? Math.round(vals.reduce((a, b) => a + b, 0) / banded) : null;
+      const risk = banded ? (2 * counts.not + counts.getting) / (2 * banded) : -1;   // 1 = everyone Not yet, 0 = everyone Secure, -1 = no numbers yet
+      return { key: t.key, label: t.label, people: people.sort((a, b) => (a.value ?? 1e3) - (b.value ?? 1e3) || a.name.localeCompare(b.name)), counts, ideas, qs, avg, risk, trend: trendOf(qs.filter(q => q.avg != null).map(q => ({ score: q.avg }))) };
+    }).sort((a, b) => (a.key === NOTAG) - (b.key === NOTAG) || b.risk - a.risk || b.qs.length - a.qs.length || a.label.localeCompare(b.label)); // weakest skill first, Untagged last
     // who needs help: Not yet on any tag, or red twice or more
     const help = [];
     students.forEach(s => {
       const reasons = [];
-      s.tags.forEach((e, k) => { if (k === NOTAG) return; const m = mastery(e.pts); if (m.band === 'not') reasons.push({ type: 'tag', label: e.label, value: m.value, at: Math.max(...e.pts.map(p => p.at)) }); });
+      s.tags.forEach((e, k) => { if (k === NOTAG) return; const m = mastery(e.pts); if (m.band === 'not') reasons.push({ type: 'tag', label: e.label, value: m.value, trend: trendOf(e.pts), at: Math.max(...e.pts.map(p => p.at)) }); });
       if (s.red.length >= 2) reasons.push({ type: 'red', count: s.red.length, at: Math.max(...s.red) });
       if (reasons.length) help.push({ key: s.key, name: s.name, reasons, at: Math.max(...reasons.map(r => r.at)) });
     });
     help.sort((a, b) => b.reasons.length - a.reasons.length || b.at - a.at || a.name.localeCompare(b.name));
+    // keep an eye on: one score so far, and it is low. Too early for a band, so not in "needs help", but worth a look.
+    const helpKeys = new Set(help.map(h => h.key)), watch = [];
+    students.forEach(s => {
+      if (helpKeys.has(s.key)) return; const reasons = [];
+      s.tags.forEach((e, k) => { if (k === NOTAG || e.pts.length !== 1 || e.pts[0].score >= 50) return; reasons.push({ label: e.label, value: Math.round(e.pts[0].score), at: e.pts[0].at, q: e.pts[0].q }); });
+      if (reasons.length) watch.push({ key: s.key, name: s.name, reasons, at: Math.max(...reasons.map(r => r.at)) });
+    });
+    watch.sort((a, b) => b.reasons.length - a.reasons.length || b.at - a.at || a.name.localeCompare(b.name));
+    // the ideas missed most across every sort and pieces question, each lesson counted once even when it has two tags
+    const idea = new Map();
+    ls.filter(l => l.kind === 'sort' || l.model).forEach(l => {
+      const tl = keysOf(l).filter(k => k !== NOTAG).map(k => labelOf(l, k));
+      l.students.forEach(st => { if (!(st.sortPlaced > 0 || st.placePlaced > 0)) return; (st.missedIdeas || []).forEach(i => { let o = idea.get(i); if (!o) { o = { idea: i, misses: 0, who: new Set(), tags: new Set() }; idea.set(i, o); } o.misses++; o.who.add(st.key); tl.forEach(x => o.tags.add(x)); }); });
+    });
+    const topIdeas = [...idea.values()].map(o => ({ idea: o.idea, misses: o.misses, students: o.who.size, tags: [...o.tags] })).sort((a, b) => b.misses - a.misses || a.idea.localeCompare(b.idea));
+    // the student-by-skill grid: skills across (weakest first), students down (needs help first, then lowest average)
+    const cols = rows.filter(r => r.key !== NOTAG && r.people.length).map(r => ({ key: r.key, label: r.label, avg: r.avg, not: r.counts.not }));
+    const cell = new Map(); rows.forEach(r => r.people.forEach(p => cell.set(r.key + '\u0000' + p.key, p)));
+    const helpAt = new Map(help.map((h, i) => [h.key, i])), watchKeys = new Set(watch.map(w => w.key));
+    const gridRows = [...students.values()].map(s => {
+      const cells = cols.map(c => cell.get(c.key + '\u0000' + s.key) || null), vals = cells.filter(c => c && c.value != null).map(c => c.value);
+      return { key: s.key, name: s.name, cells, avg: vals.length ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) : null, help: helpAt.has(s.key), watch: watchKeys.has(s.key) };
+    }).filter(g => g.cells.some(Boolean)).sort((a, b) => (b.help - a.help) || (b.help ? helpAt.get(a.key) - helpAt.get(b.key) : (b.watch - a.watch) || ((a.avg ?? 1e3) - (b.avg ?? 1e3))) || a.name.localeCompare(b.name));
+    // the newest question and how the class did on it
+    const lastL = ls[ls.length - 1], lsc = lastL ? lastL.students.map(st => score(st, lastL)).filter(x => x != null) : [];
+    const latest = lastL ? { q: lastL.q, at: lastL.at, n: lsc.length, avg: lsc.length ? Math.round(lsc.reduce((a, b) => a + b, 0) / lsc.length) : null } : null;
     // confidence against mastery: green but scored low, red but scored high (the two groups worth a conversation)
     const greenLow = [], redHigh = [];
     students.forEach(s => {
@@ -93,7 +129,7 @@ const MK = (() => {
     });
     const byCount = (a, b) => b.count - a.count || b.at - a.at || a.name.localeCompare(b.name); greenLow.sort(byCount); redHigh.sort(byCount);
     const withConf = [...students.values()].filter(s => s.conf.some(c => c.score != null)).length;
-    return { lessons: ls, students, rows, help, greenLow, redHigh, signals: sig, withConf, nick: ls.length > 0 && ls.some(l => l.nick) };
+    return { lessons: ls, students, rows, help, watch, topIdeas, grid: { cols, rows: gridRows }, latest, greenLow, redHigh, signals: sig, withConf, nick: ls.length > 0 && ls.some(l => l.nick) };
   }
   // the strip on a class card: "4 need help · Rock cycle 62% secure"
   function strip(lessons, code, now = Date.now()) {
@@ -102,5 +138,5 @@ const MK = (() => {
     const pct = top ? Math.round(100 * top.counts.secure / Math.max(1, top.counts.not + top.counts.getting + top.counts.secure)) : null;
     return { help: b.help.length, tag: top ? top.label : null, secure: pct, lessons: b.lessons.length };
   }
-  return { score, mastery, band: bandOf, BAND_WORD, range, build, strip, NOTAG, CONF, MARK_SCORE };
+  return { score, mastery, trendOf, band: bandOf, BAND_WORD, range, build, strip, NOTAG, CONF, MARK_SCORE };
 })();
