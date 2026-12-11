@@ -10,9 +10,15 @@ const DASH = (() => {
   const nm = n => (n === 1 ? '1 student' : n + ' students');
 
   // live questions and closed tests, side by side; a test question is one score per student on the same 0 to 100 scale
-  async function load() { const [ls, ts] = await Promise.all([lessonsAll(), testsAll()]); lessons = ls.concat(MK.fromTests(ts)); return lessons; }
-  let src = (() => { try { return localStorage.do_dsrc || 'all'; } catch { return 'all'; } })();
-  const inSrc = l => src === 'all' || (src === 'test') === !!l.test;
+  async function load() { const [ls, ts] = await Promise.all([lessonsAll(), testsAll()]); tests = ts; lessons = ls.concat(MK.fromTests(ts)); return lessons; }
+  // what is on screen: 'home' (the short page), 'class' (every whole-class board), a live session ('live:YYYYMMDD') or a test ('test:ID')
+  let tests = [], view = 'home';
+  const viewFromUrl = () => { const v = new URLSearchParams(location.search).get('view') || ''; return /^(class|live:\d{8}|test:[\w-]{1,80})$/.test(v) ? v : 'home'; };
+  function go(v) {
+    view = v; const u = new URL(location.href); if (v === 'home') u.searchParams.delete('view'); else u.searchParams.set('view', v); history.pushState(null, '', u);
+    open.clear(); render(); scrollTo({ top: 0 }); const h = $('#dashbody h2'); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
+  }
+  const dayName = k => new Date(Math.floor(k / 10000), Math.floor(k / 100) % 100 - 1, k % 100).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
   const classes = () => periods.map(p => ({ code: p.code, name: p.name }));
   const current = () => periods.find(p => p.code === code) || null;
 
@@ -186,41 +192,152 @@ const DASH = (() => {
     return conf;
   }
 
+  // ---- the cards you click into: one per live session (a day's questions) and one per closed test ----
+  const bandCls = v => (v == null ? '' : MK.band(v));
+  function scard(it) {
+    const live = it.type === 'live', c = el('button', { type: 'button', className: 'scard ' + it.type });
+    c.append(el('span', { className: 'sbadge' }, live ? 'Live session' : 'Test'), t('b', 'stt', live ? dayName(it.day) : it.title),
+      t('small', 'mut', live ? it.qs.length + ' question' + (it.qs.length === 1 ? '' : 's') + ' · ' + nm(it.students.length) : fmt(it.at) + ' · ' + it.handedIn + ' of ' + it.total + ' handed in'),
+      el('div', { className: 'sbig ' + bandCls(it.avg) }, t('b', '', it.avg == null ? '–' : it.avg + '%'), t('span', 'mut', it.avg == null ? 'no scores yet' : 'class average')),
+      bar({ ...it.bands, nodata: 0 }));
+    const need = live ? it.help.length : it.bands.not;
+    c.append(t('small', need ? 'sneed' : 'mut', need ? need + (need === 1 ? ' student' : ' students') + ' under 50%' : 'Nobody under 50%'));
+    if (!live && it.notIn.length) c.append(t('small', 'mut', it.notIn.length + ' not handed in'));
+    c.setAttribute('aria-label', (live ? 'Live session ' + dayName(it.day) : 'Test ' + it.title) + ', class average ' + (it.avg == null ? 'not available' : it.avg + ' percent') + '. Open its boards.');
+    c.onclick = () => go(it.id);
+    return c;
+  }
+  function pickerSection(sess, tvs, b) {
+    const sec = el('section', { className: 'dsec', id: 'dpick' }, t('h2', '', 'Live sessions and tests'), t('p', 'mut', 'Click one to open its boards. Newest first.'));
+    const grid = el('div', { className: 'scards' });
+    const all = el('button', { type: 'button', className: 'scard all' }, el('span', { className: 'sbadge' }, 'Whole class'), t('b', 'stt', 'All boards for this class'), t('small', 'mut', 'Student by skill grid, skills weakest first, ideas to reteach, confidence against mastery.'), t('small', 'mut', b.rows.filter(r => r.key !== MK.NOTAG).length + ' skills · ' + nm(b.students.size)));
+    all.onclick = () => go('class'); grid.append(all);
+    sess.concat(tvs).sort((x, y) => y.at - x.at).forEach(it => grid.append(scard(it)));
+    sec.append(grid); return sec;
+  }
+  const backBar = (label) => { const bt = el('button', { type: 'button', className: 'b dback' }, icoEl('back', 'sm'), ' All sessions and tests'); bt.onclick = () => go('home'); return el('div', { className: 'dbar2' }, bt, t('span', 'mut', label)); };
+
+  // ---- one live session's boards ----
+  function sessionBoards(s) {
+    const box = el('div', { className: 'dboards' }), nQ = s.qs.length, red = s.pulse.r;
+    box.append(el('div', {}, t('h2', '', dayName(s.day)), t('p', 'mut', 'Live session · ' + nQ + ' question' + (nQ === 1 ? '' : 's') + ' · ' + nm(s.students.length))));
+    box.append(el('div', { className: 'dtiles' },
+      tile(s.avg == null ? '' : MK.band(s.avg) === 'secure' ? 'good' : MK.band(s.avg) === 'not' ? 'bad' : 'warn', 'Class average', s.avg == null ? '–' : s.avg + '%', s.avg == null ? 'no scores yet' : 'across ' + nQ + ' question' + (nQ === 1 ? '' : 's')),
+      tile(s.help.length ? 'bad' : 'good', 'Under 50%', String(s.help.length), s.help.length ? names(s.help, 3) : 'nobody'),
+      tile(red ? 'warn' : 'good', 'Picked red', String(red), red ? 'answers with a red confidence colour' : 'no red answers'),
+      tile('', 'Questions', String(nQ), s.qs.map(q => q.kind === 'sort' ? 'sort' : q.model ? 'pieces' : 'drawing').filter((v, i, a) => a.indexOf(v) === i).join(' · '))));
+    const qs = el('section', { className: 'dsec' }, t('h2', '', 'Question by question'), t('p', 'mut', 'Open a question for who scored under 50% and the ideas they missed.'));
+    s.qs.forEach(q => {
+      const d = el('details', { className: 'qrow' }), sm = el('summary', {});
+      sm.append(el('span', { className: 'qt' }, t('b', '', q.q), el('span', { className: 'qtags' }, ...q.tags.map(x => t('span', 'tg', x)), t('small', 'mut', q.kind === 'sort' ? 'Sort' : q.model ? 'Pieces' : 'Draw'))),
+        el('span', { className: 'qavg' }, el('span', { className: 'qb', 'aria-hidden': 'true' }, el('i', { className: bandCls(q.avg), style: 'width:' + (q.avg == null ? 0 : Math.max(4, q.avg)) + '%' })), t('b', bandCls(q.avg), q.avg == null ? 'no scores' : q.avg + '%')),
+        el('span', { className: 'qp' }, t('span', 'pc r', q.pulse.r + ' red'), t('span', 'pc y', q.pulse.y + ' amber'), t('span', 'pc g', q.pulse.g + ' green')));
+      d.append(sm);
+      const body = el('div', { className: 'qbody' });
+      body.append(el('div', { className: 'mcol' }, t('h4', '', 'Under 50%'), q.low.length ? el('div', { className: 'chips' }, ...q.low.map(x => el('span', { className: 'chip not' }, t('span', 'cl', x.name), t('b', '', x.value + '%')))) : t('p', 'mut', q.n ? 'Nobody scored under 50%.' : 'Nobody has a score on this question.')));
+      if (q.ideas.length) body.append(el('div', { className: 'mcol' }, t('h4', '', 'Ideas missed'), ...q.ideas.slice(0, 5).map(i => el('div', { className: 'mq' }, t('span', 'mqt', i.idea), t('small', 'mut', word(i.misses))))));
+      d.append(body); qs.append(d);
+    });
+    box.append(qs);
+    const hard = s.students.filter(x => (x.avg != null && x.avg < 50) || x.red >= 2);
+    const who = el('section', { className: 'dsec' }, t('h2', '', 'Who struggled'), t('p', 'mut', 'Under 50% across the session, or red on two or more questions.'));
+    if (!hard.length) who.append(t('p', 'dnone', 'Nobody stood out today.'));
+    else { const g = el('div', { className: 'hgrid' }); hard.forEach(x => g.append(el('div', { className: 'hcard' }, el('div', { className: 'hhd' }, t('b', 'hn', x.name)), el('div', { className: 'chips' }, x.avg != null ? el('span', { className: 'chip ' + (x.avg < 50 ? 'not' : 'g') }, t('span', 'cl', 'Session average'), t('b', '', x.avg + '%')) : '', x.red ? el('span', { className: 'chip red' }, t('span', 'cl', 'Red'), t('b', '', '×' + x.red)) : '')))); who.append(g); }
+    box.append(who);
+    if (s.ideas.length) { const sec = el('section', { className: 'dsec' }, t('h2', '', 'Ideas to reteach'), t('p', 'mut', 'Missed most often in this session.')), list = el('div', { className: 'ilist' }), max = s.ideas[0].misses;
+      s.ideas.slice(0, 6).forEach(i => list.append(el('div', { className: 'irow' }, el('div', { className: 'it' }, t('b', '', i.idea), t('small', 'mut', 'missed ' + word(i.misses))), el('div', { className: 'ibar', 'aria-hidden': 'true' }, el('span', { style: 'width:' + Math.max(6, Math.round(100 * i.misses / max)) + '%' })))));
+      sec.append(list); box.append(sec); }
+    return box;
+  }
+
+  // ---- one closed test's boards ----
+  function testBoards(v) {
+    const box = el('div', { className: 'dboards' }), hard = v.hardest[0];
+    box.append(el('div', {}, t('h2', '', v.title), t('p', 'mut', 'Test · ' + fmt(v.at) + ' · ' + v.handedIn + ' of ' + v.total + ' handed in · ' + v.possible + ' points')));
+    box.append(el('div', { className: 'dtiles' },
+      tile(v.avg == null ? '' : MK.band(v.avg) === 'secure' ? 'good' : MK.band(v.avg) === 'not' ? 'bad' : 'warn', 'Class average', v.avg == null ? '–' : v.avg + '%', 'of students who handed in'),
+      tile(v.bands.not ? 'bad' : 'good', 'Under 50%', String(v.bands.not), v.bands.not ? names(v.people.filter(p => p.pct != null && p.pct < 50), 3) : 'nobody'),
+      tile(hard && hard.pct < 50 ? 'bad' : 'warn', 'Hardest question', hard ? hard.pct + '%' : '–', hard ? 'Q' + (hard.i + 1) + ' · ' + (hard.text.length > 44 ? hard.text.slice(0, 43) + '…' : hard.text) : ''),
+      tile(v.notIn.length ? 'warn' : 'good', 'Not handed in', String(v.notIn.length), v.notIn.length ? names(v.notIn.map(n => ({ name: n })), 3) + ' · not counted as zero' : 'everyone is in')));
+    // who needs reteach, by skill
+    const rs = el('section', { className: 'dsec' }, t('h2', '', 'Who needs reteach, by skill'), t('p', 'mut', 'Students under 50% on a skill, from this test only. Weakest skill first.'));
+    const need = v.skills.filter(k => k.low.length);
+    if (!need.length) rs.append(t('p', 'dnone', 'Everyone who handed in is at 50% or above on every skill.'));
+    else { const g = el('div', { className: 'hgrid' }); need.forEach(k => g.append(el('div', { className: 'hcard' }, el('div', { className: 'hhd' }, t('b', 'hn', k.label), t('small', 'mut', 'class avg ' + (k.avg == null ? '–' : k.avg + '%'))), el('div', { className: 'chips' }, ...k.low.map(p => el('span', { className: 'chip not' }, t('span', 'cl', p.name), t('b', '', p.pct + '%'))))))); rs.append(g); }
+    box.append(rs);
+    // question by student
+    const qg = el('section', { className: 'dsec' }, t('h2', '', 'Question by student'), t('p', 'mut', 'Points per question, lowest total first. Hatched means handed in nothing or not scored yet: that is left out, never counted as zero.'));
+    const tbl = el('table', { className: 'hm tq' }), hd = el('tr', {});
+    hd.append(el('th', { scope: 'col', className: 'hm-s' }, 'Student'));
+    v.qs.forEach(q => hd.append(el('th', { scope: 'col', className: 'hm-c' }, el('div', { className: 'qh', title: q.text }, t('b', '', 'Q' + (q.i + 1)), t('small', 'mut', q.kind === 'sort' ? 'Sort' : q.kind === 'pieces' ? 'Place it' : 'Draw'), t('small', q.pct == null ? 'mut' : 'qpct ' + bandCls(q.pct), q.pct == null ? '–' : q.pct + '% right'), el('div', { className: 'qb sm', 'aria-hidden': 'true' }, el('i', { className: bandCls(q.pct), style: 'width:' + (q.pct || 0) + '%' }))))));
+    hd.append(el('th', { scope: 'col', className: 'hm-c' }, el('div', { className: 'qh' }, t('b', '', 'Total'))));
+    tbl.append(el('thead', {}, hd));
+    const tb = el('tbody');
+    v.people.forEach(p => {
+      const tr = el('tr', { className: p.pct != null && p.pct < 50 ? 'need' : '' }); tr.append(el('th', { scope: 'row', className: 'hm-s' }, t('span', 'hn', p.name), p.done ? '' : t('small', 'hflag mutflag', 'not handed in')));
+      p.per.forEach((x, i) => { const td = el('td', { className: 'hc' }); if (x == null) { td.classList.add('one'); td.append(t('span', '', '–')); td.setAttribute('aria-label', 'Q' + (i + 1) + ': no score'); } else { const pc = 100 * x / v.qs[i].pts; td.classList.add(MK.band(pc)); td.append(t('b', '', String(Math.round(x * 100) / 100))); td.setAttribute('aria-label', 'Q' + (i + 1) + ': ' + x + ' of ' + v.qs[i].pts + ' points'); } tr.append(td); });
+      const tt = el('td', { className: 'hc' }); if (p.pct == null) { tt.classList.add('one'); tt.append(t('span', '', p.done ? '–' : 'Not in')); } else { tt.classList.add(MK.band(p.pct)); tt.append(t('b', '', p.pct + '%'), t('small', 'tot', Math.round(p.earned * 100) / 100 + '/' + p.of + (p.partial ? ' *' : ''))); if (p.partial) tt.title = 'Some questions are not scored yet, so this is out of the scored points only'; } tr.append(tt);
+      tb.append(tr);
+    });
+    tbl.append(tb); qg.append(el('div', { className: 'hmwrap', tabIndex: 0, role: 'region', 'aria-label': 'Question by student table, scrolls sideways' }, tbl));
+    if (v.people.some(p => p.partial)) qg.append(t('p', 'mut', '* some of this student’s questions are not scored yet (usually a drawing), so the percentage is out of the scored points.'));
+    box.append(qg);
+    // hardest questions and the spread of totals
+    const two = el('div', { className: 'two' });
+    const hq = el('section', { className: 'dsec' }, t('h2', '', 'Hardest questions')), hl = el('div', { className: 'ilist' });
+    v.hardest.forEach(q => hl.append(el('div', { className: 'irow' }, el('div', { className: 'it' }, t('b', '', 'Q' + (q.i + 1) + '. ' + q.text), t('small', 'mut', (q.tags.length ? q.tags.join(', ') + ' · ' : '') + q.n + ' scored')), el('span', { className: 'band ' + bandCls(q.pct) }, q.pct + '%'))));
+    hq.append(hl);
+    const sp = el('section', { className: 'dsec' }, t('h2', '', 'How scores spread')), mx = Math.max(1, ...v.bins), hist = el('div', { className: 'hist', role: 'img' });
+    hist.setAttribute('aria-label', 'Students per score band: ' + v.bins.map((n, i) => ['0 to 19', '20 to 39', '40 to 59', '60 to 79', '80 to 100'][i] + ' percent: ' + n).join(', '));
+    v.bins.forEach((n, i) => hist.append(el('div', {}, t('b', '', String(n)), el('i', { className: i < 2 ? 'not' : i < 4 ? 'getting' : 'secure', style: 'height:' + Math.max(6, Math.round(90 * n / mx)) + 'px' }), t('small', 'mut', ['0–19', '20–39', '40–59', '60–79', '80–100'][i]))));
+    sp.append(hist, t('p', 'mut', 'Percent of points, students who handed in.'));
+    two.append(hq, sp); box.append(two);
+    return box;
+  }
+
   function render() {
     const root = $('#dashbody'); if (!root || lessons == null) return;
     const sel = $('#dclass'); sel.replaceChildren(...classes().map(c => el('option', { value: c.code, textContent: c.name, selected: c.code === code })));
     $$('#drange button').forEach(b => b.setAttribute('aria-pressed', b.dataset.r === rng ? 'true' : 'false'));
-    const hasTests = lessons.some(l => l.test && l.code === code); if (!hasTests) src = 'all';
-    $('#dsrcbox').hidden = !hasTests; $$('#dsrc button').forEach(x => x.setAttribute('aria-pressed', x.dataset.s === src ? 'true' : 'false'));
-    const cls = current(), b = MK.build(lessons.filter(inSrc), { code, ...MK.range(rng) }); last = { b, cls: cls ? cls.name : '', rng };
+    const cls = current(), ro = { code, ...MK.range(rng) }, b = MK.build(lessons, ro); last = { b, cls: cls ? cls.name : '', rng };
+    const sess = MK.sessions(lessons, ro), tvs = MK.testViews(tests, ro);
     root.replaceChildren();
     const any = lessons.some(l => l.code === code);
+    // a session or test that is not in this date range (or was deleted) falls back to the short page
+    const item = view.startsWith('live:') ? sess.find(x => x.id === view) : view.startsWith('test:') ? tvs.find(x => x.id === view) : null;
+    if ((view.startsWith('live:') || view.startsWith('test:')) && !item) view = 'home';
+    const inDetail = !!item;
+    $('#dcsv').hidden = $('#dcopy').hidden = inDetail; // those two save the whole class, so they are hidden inside one session or test
     $('#dcsv').disabled = $('#dcopy').disabled = !b.lessons.length;
+    if (inDetail) { root.append(backBar(item.type === 'live' ? 'Live session' : 'Test'), item.type === 'live' ? sessionBoards(item) : testBoards(item)); return; }
     // the honest limit stays one click away, and the two things the teacher can act on stay in view
     const sg = b.signals, warn = el('div', { className: 'dwarn' });
     if (sg.drawUnmarked) warn.append(t('p', '', sg.drawUnmarked + ' of the ' + sg.draw + ' drawing question' + (sg.draw === 1 ? '' : 's') + ' in this range ' + (sg.drawUnmarked === 1 ? 'has' : 'have') + ' no marks, so ' + (sg.drawUnmarked === 1 ? 'it shows' : 'they show') + ' confidence only. Marking drawings adds them to mastery.'));
     if (b.nick && cls) warn.append(el('p', { className: 'nick' }, 'Students joined with nicknames, so history is matched by nickname. Add a class list for reliable tracking. ', el('a', { href: '/class?code=' + code + '&setup=1', textContent: 'Teams and class list' }), '.'));
     const how = el('details', { className: 'dhow' }, el('summary', {}, 'What this measures, and what it can’t'), t('p', '', 'This shows what the app measures: sort accuracy, pieces placed in the right spot, the confidence colour each student picks, and the marks you give drawings. A drawing you did not mark counts as confidence only. On a question with pieces, the score is the pieces placed right; the drawing on top is not scored. A closed test counts too: each question is one score per student (points earned out of points possible), the same weight as a live question, and only for students who handed in. Tests count under the tags you gave the questions. A band needs two scores on a skill: under 50 is Not yet, 50 to 79 Getting there, 80 and up Secure.'));
     if (!b.lessons.length) {
-      root.append(how, el('div', { className: 'dempty' }, t('b', '', any ? 'Nothing in this date range.' : 'Run a class and this fills in.'), t('p', 'mut', any ? 'Try “Last 30 days” or “All”. Sort questions, pieces questions and marked drawings count toward mastery.' : 'Sort questions, pieces questions and marked drawings count toward mastery.')));
+      root.append(how, el('div', { className: 'dempty' }, t('b', '', any ? 'Nothing in this date range.' : 'Run a class and this fills in.'), t('p', 'mut', any ? 'Try “Last 30 days” or “All”. Sort questions, pieces questions, marked drawings and closed tests count toward mastery.' : 'Sort questions, pieces questions, marked drawings and closed tests count toward mastery.')));
       return;
+    }
+    if (view === 'class') {
+      root.append(backBar('Whole class'), el('div', {}, t('h2', '', 'Whole class boards'), t('p', 'mut', 'Every live question and closed test in this date range together.')), tiles(b));
+      if (warn.childNodes.length) root.append(warn);
+      const gs = gridSection(b); if (gs) root.append(gs);
+      root.append(skillsSection(b)); const is = ideasSection(b); if (is) root.append(is);
+      root.append(confSection(b), how); return;
     }
     root.append(tiles(b));
     if (warn.childNodes.length) root.append(warn);
-    root.append(helpSection(b));
-    const gs = gridSection(b); if (gs) root.append(gs);
-    root.append(skillsSection(b));
-    const is = ideasSection(b); if (is) root.append(is);
-    root.append(confSection(b), how);
+    root.append(helpSection(b), pickerSection(sess, tvs, b), how);
   }
 
   async function show(want) {
     if (want && periodOf(want)) code = want; else if (!periodOf(code)) code = (periodOf(store.do_tcode) ? store.do_tcode : (periods[0] || {}).code) || '';
-    await load(); render();
+    await load(); view = viewFromUrl(); render();
   }
   function init() {
-    $('#dclass').onchange = e => { code = e.target.value; open.clear(); showAll = false; const u = new URL(location.href); u.searchParams.set('class', code); history.replaceState(null, '', u); render(); };
-    $$('#dsrc button').forEach(b => (b.onclick = () => { src = b.dataset.s; try { localStorage.do_dsrc = src; } catch {} open.clear(); render(); }));
+    $('#dclass').onchange = e => { code = e.target.value; open.clear(); showAll = false; view = 'home'; const u = new URL(location.href); u.searchParams.set('class', code); u.searchParams.delete('view'); history.replaceState(null, '', u); render(); };
+    addEventListener('popstate', () => { view = viewFromUrl(); if (lessons) render(); });
     $$('#drange button').forEach(b => (b.onclick = () => { rng = b.dataset.r; try { localStorage.do_drange = rng; } catch {} open.clear(); render(); }));
     $('#dcsv').onclick = () => { if (!last) return; const rows = csvRows(last.b, last.cls); const a = el('a', { href: URL.createObjectURL(new Blob([SK.csv(rows)], { type: 'text/csv;charset=utf-8' })), download: 'draw-it-out-' + last.cls.replace(/[^\w]+/g, '-').toLowerCase() + '-mastery.csv' }); a.click(); toast('Saved. The file has student names, so keep it private.'); };
     $('#dcopy').onclick = () => { if (!last) return; const txt = summaryText(last.b, last.cls, last.rng); navigator.clipboard.writeText(txt).then(() => toast('Summary copied.'), () => showCopy('Copy this summary', txt)); };

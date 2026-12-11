@@ -1185,6 +1185,30 @@ await test('tests: a question\'s tags are kept on this computer and never go to 
   assert.ok(/tags: tg\[i\] \|\| \[\]/.test(src), 'the saved test record carries them');
 });
 
+await test('dashboard: live questions group into one session per day; a closed test gets its own board numbers', () => {
+  const day = (d, h) => { const x = new Date(NOW); x.setDate(x.getDate() - d); x.setHours(h, 0, 0, 0); return x.getTime(); };
+  const L = [{ ...les(0, { q: 'Q1', kind: 'sort', tags: ['Plates'], students: [sortSt('ann', 4, 4, { pulse: 'g' }), sortSt('bo', 1, 4, { pulse: 'r', missedIdeas: ['Subduction'] }), sortSt('cy', 2, 4, { missedIdeas: ['Subduction', 'Rifts'] })] }), at: day(0, 9) },
+    { ...les(0, { q: 'Q2', tags: ['Plates'], students: [sst('ann', { mark: 'got', pulse: 'g' }), sst('bo', { mark: 'not', pulse: 'r' })] }), id: 'L-q2', at: day(0, 10) },
+    { ...les(3, { q: 'Old', kind: 'sort', tags: ['Seasons'], students: [sortSt('ann', 4)] }), at: day(3, 9) },
+    { ...les(0, { q: 'Other class', code: 'ZZZZ', students: [sst('ann', { mark: 'got' })] }), id: 'z', at: day(0, 9) },
+    ...MK.fromTests([{ id: 'T', code: 'ABCD', at: day(0, 11), state: 'ended', title: 'T', qs: [{ kind: 'sort', pts: 4, text: 'x', tags: [] }], students: [{ rid: 'ann', name: 'ANN', per: [4], done: true }] }])];
+  const ss = MK.sessions(L, { code: 'ABCD' });
+  assert.deepEqual(ss.map(x => x.qs.length), [2, 1], 'today has two live questions, three days ago one; the other class and the test are not in it');
+  const today = ss[0]; assert.equal(today.pulse.r, 2); assert.equal(today.pulse.g, 2);
+  assert.deepEqual(today.qs[0].low.map(x => [x.name, x.value]), [['BO', 25]], 'who scored under 50 on that question'); assert.deepEqual(today.qs[0].ideas.map(i => [i.idea, i.misses]), [['Subduction', 2], ['Rifts', 1]]);
+  assert.deepEqual(today.students.map(x => [x.name, x.avg, x.red]), [['BO', 13, 2], ['CY', 50, 0], ['ANN', 100, 0]], 'lowest session average first');
+  assert.deepEqual(today.help.map(x => x.name), ['BO']); assert.deepEqual(today.bands, { not: 1, getting: 1, secure: 1 });
+  const T = { id: 'T9', code: 'ABCD', at: NOW, state: 'ended', title: 'Unit 3', qs: [{ kind: 'sort', pts: 4, text: 'A', tags: ['Plates'] }, { kind: 'draw', pts: 4, text: 'B', tags: ['Plates', 'Seasons'] }, { kind: 'sort', pts: 4, text: 'C', tags: [] }],
+    students: [{ rid: 'a', name: 'ANN', per: [4, 4, 4], done: true }, { rid: 'b', name: 'BO', per: [1, 0, 2], done: true }, { rid: 'c', name: 'CY', per: [4, null, 4], done: true }, { rid: 'd', name: 'DI', per: [4, 4, 4], done: false }] };
+  const v = MK.testView(T);
+  assert.deepEqual(v.people.map(p => [p.name, p.pct, p.partial]), [['BO', 25, false], ['ANN', 100, false], ['CY', 100, true], ['DI', null, false]], 'lowest first; a question not scored yet does not lower CY; DI did not hand in');
+  assert.deepEqual(v.qs.map(q => [q.pct, q.n]), [[75, 3], [50, 2], [83, 3]]); assert.equal(v.avg, 75); assert.deepEqual([v.handedIn, v.total, v.notIn], [3, 4, ['DI']]);
+  assert.deepEqual(v.skills.map(s => [s.label, s.avg, s.low.map(p => p.name).join()]), [['Seasons', 50, 'BO'], ['Plates', 71, 'BO'], ['Untagged', 83, '']], 'weakest skill first, Untagged last');
+  assert.deepEqual(v.bins, [0, 1, 0, 0, 2]); assert.deepEqual(v.hardest.map(q => q.text), ['B', 'A', 'C']);
+  assert.equal(MK.testViews([T, { ...T, id: 'o', state: 'open' }, { ...T, id: 'z', code: 'ZZZZ' }], { code: 'ABCD' }).length, 1, 'only closed tests for this class');
+  assert.deepEqual(MK.sessions([], {}), []);
+});
+
 await test('mastery: date ranges, class filter, and the honest counts of what was measured', () => {
   const L = [les(40, { q: 'old', tags: ['T'], students: [sst('ann', { mark: 'got' })] }), les(10, { q: 'mid', tags: ['T'], students: [sst('ann', { mark: 'got' })] }), les(0.2, { q: 'now', tags: ['T'], students: [sst('ann', { mark: 'not' })] }), { ...les(1, { q: 'other', tags: ['T'], students: [sst('ann', { mark: 'got' })] }), code: 'WXYZ' }, les(2, { q: 'plain', kind: 'draw', tags: [], students: [sst('ann', { pulse: 'g' })] })];
   assert.deepEqual(MK.build(L, { code: 'ABCD', ...MK.range('all', NOW) }).lessons.map(l => l.q), ['old', 'mid', 'plain', 'now']);
