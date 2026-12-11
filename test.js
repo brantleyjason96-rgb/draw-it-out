@@ -2007,5 +2007,36 @@ await test('move to another computer: ciphertext is kept once, for one pickup, a
   const big = await fetch(u(id2), { method: 'POST', body: Buffer.alloc(13e6) }).then(x => x.status, () => 413); assert.equal(big, 413, 'too big is refused');
 });
 
+await test('Google Drive backup: off unless set up, and the server only swaps codes and tokens (it keeps none)', async () => {
+  const cfg = await (await fetch('http://localhost:' + PORT + '/api/drive/config')).json(); assert.equal(cfg.on, false);
+  assert.equal((await fetch('http://localhost:' + PORT + '/api/drive/start?s=' + 'a'.repeat(20), { redirect: 'manual' })).status, 404, 'no routes when not set up');
+  // a stand-in for Google's token endpoint
+  const http = await import('node:http'), seen = [];
+  const fake = http.createServer((q, r) => { let b = ''; q.on('data', c => (b += c)); q.on('end', () => { const f = new URLSearchParams(b); seen.push(f.get('grant_type')); r.setHeader('Content-Type', 'application/json');
+    if (f.get('client_secret') !== 'shh') { r.statusCode = 401; return r.end('{"error":"invalid_client"}'); }
+    if (f.get('grant_type') === 'authorization_code') return r.end(JSON.stringify({ access_token: 'AT1', refresh_token: 'RT-long-lived-1', expires_in: 3600, scope: 'https://www.googleapis.com/auth/drive.appdata openid', id_token: 'x.' + Buffer.from('{"email":"t@school.org"}').toString('base64url') + '.y' }));
+    if (f.get('refresh_token') === 'RT-revoked-token') { r.statusCode = 400; return r.end('{"error":"invalid_grant"}'); }
+    r.end(JSON.stringify({ access_token: 'AT2', expires_in: 3600 })); }); }).listen(0);
+  const FP = fake.address().port, P2 = PORT + 900;
+  const s2 = spawn('node', ['server.js'], { env: { ...process.env, PORT: P2, GOOGLE_CLIENT_ID: 'cid', GOOGLE_CLIENT_SECRET: 'shh', GOOGLE_TOKEN_URL: 'http://localhost:' + FP + '/token', GOOGLE_API_ORIGIN: 'https://www.googleapis.com' }, stdio: 'ignore' });
+  try {
+    await sleep(700); const u = p => 'http://localhost:' + P2 + p, st = 'abcdefghijklmnop1234';
+    assert.equal((await (await fetch(u('/api/drive/config'))).json()).on, true);
+    assert.match((await fetch(u('/teacher'))).headers.get('content-security-policy'), /connect-src[^;]*https:\/\/www\.googleapis\.com/, 'the page may talk to the Drive API');
+    assert.equal((await fetch(u('/api/drive/start?s=short'), { redirect: 'manual' })).status, 400, 'a state is required');
+    const go = await fetch(u('/api/drive/start?s=' + st), { redirect: 'manual' }), to = new URL(go.headers.get('location'));
+    assert.equal(go.status, 302); assert.equal(to.host, 'accounts.google.com'); assert.equal(to.searchParams.get('scope'), 'https://www.googleapis.com/auth/drive.appdata openid email', 'only the app folder, never the whole Drive');
+    assert.equal(to.searchParams.get('state'), st); assert.equal(to.searchParams.get('redirect_uri'), u('/api/drive/back')); assert.ok(!go.headers.get('location').includes('shh'), 'the secret never leaves the server');
+    const back = await fetch(u('/api/drive/back?code=C1&state=' + st), { redirect: 'manual' }), loc = back.headers.get('location');
+    assert.ok(loc.startsWith('/drive-done#'), 'tokens go back in the #fragment only'); const f = new URLSearchParams(loc.split('#')[1]);
+    assert.equal(f.get('rt'), 'RT-long-lived-1'); assert.equal(f.get('s'), st); assert.equal(f.get('em'), 't@school.org');
+    const no = new URLSearchParams((await fetch(u('/api/drive/back?error=access_denied&state=' + st), { redirect: 'manual' })).headers.get('location').split('#')[1]); assert.match(no.get('err'), /said no/);
+    const tok = await fetch(u('/api/drive/token'), { method: 'POST', body: JSON.stringify({ rt: 'RT-long-lived-1' }) }); assert.equal((await tok.json()).at, 'AT2');
+    assert.equal((await fetch(u('/api/drive/token'), { method: 'POST', body: JSON.stringify({ rt: 'RT-revoked-token' }) })).status, 401, 'a revoked permission says so');
+    assert.equal((await fetch(u('/api/drive/token'), { method: 'POST', body: JSON.stringify({ rt: 'RT-long-lived-1' }), headers: { origin: 'https://evil.example' } })).status, 403, 'another site cannot use it');
+    assert.equal((await fetch(u('/drive-done'))).status, 200);
+  } finally { s2.kill(); fake.close(); }
+});
+
 console.log(pass + ' passed'); srv.kill();
 

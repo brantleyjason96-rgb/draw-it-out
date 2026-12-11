@@ -57,6 +57,33 @@ Everything a teacher owns (sets, class periods, class lists, lesson history, tes
 - **Move…** sends everything to another computer or browser with a one-time code (`ABCD-EFGH-JKMN`). The browser encrypts it with a key made from the code (PBKDF2 + AES-GCM); the server keeps only the scrambled copy, under a hash of the code, for 15 minutes, and hands it out once. It also carries the key that runs this teacher's class codes, so a class opens on the new computer instead of "in use by another teacher". On the other computer: **Get from another computer**, type the code. Moving back and forth keeps the newer copy of each set and class list.
 - Code: `buildBackup` / `applyBackup` / `sendMove` / `getMove` in `tcommon.js`, `/api/move/` in `server.js`. Limits: 12 MB, 25 waiting moves, 3 per network address, 30 wrong codes per address per 15 minutes.
 
+## Google Drive backup (automatic)
+When the server is set up for it, Today shows **Back up to Google Drive**. The teacher signs in with Google once on each computer, and then:
+- **Saving is automatic.** About 20 seconds after anything changes (sets, classes, class lists, lesson history, test results), and when the page is hidden, a copy goes to the **hidden app folder of the teacher's own Google Drive**. It is one file a day for each computer, and the last 14 days are kept. An unchanged page uploads nothing. The scope is `drive.appdata`, so the app sees only its own files there and nothing else in the teacher's Drive.
+- **Every computer stays in step.** Opening Today (or coming back to its tab) brings in what another computer saved. The newer copy of each set and class list wins. A set or class deleted on one computer is deleted on the other, because deletions are remembered for 120 days. The first time a new computer connects, it asks **Bring in your work?**
+- **Restore from Drive…** picks any of the last saved days. **Stop** disconnects this computer. The backups stay in Drive; the teacher deletes them in Drive → Settings → Manage apps.
+- **Where things live.**
+  - The browser talks to Drive directly.
+  - The server only does the two steps that need the app's client secret: swapping the sign-in code for tokens, and swapping the refresh token for a one-hour access token. It stores neither.
+  - The refresh token stays in the teacher's browser (`do_drive_rt`).
+  - Student names go only to the teacher's own Google account, the district's own storage.
+- Code: `public/drive.js` (client), `public/drive-done.html` (the end of the sign-in popup), and the "Google Drive backup" section of `server.js`. Deletions are tracked by `goneMark` in `tcommon.js`.
+
+### Google Drive backup: setting it up (once, about 20 minutes)
+1. Go to https://console.cloud.google.com and make a project (for example *Draw It Out*). If you can, sign in with your **school Google account**. With it you can choose *Internal* in step 3, which means only district accounts can use it and Google does not need to review the app.
+2. In **APIs & Services → Library**, turn on the **Google Drive API**.
+3. In **Google Auth Platform**, set up branding with the app name and your email. For **Audience**:
+   - *Internal* if offered.
+   - Otherwise *External*, then press **Publish app**. While an External app is in *Testing*, Google signs everyone out after 7 days.
+4. Under **Data access**, add the scopes `.../auth/drive.appdata`, `openid` and `email`. Google lists `drive.appdata` with the narrow scopes it recommends; check what the console says about it here. A sensitive or restricted scope would mean more review.
+5. Under **Clients**, choose **Create client → Web application**. Add an **Authorized redirect URI**: `https://YOUR-SITE/api/drive/back` (for example `https://draw-it-out.onrender.com/api/drive/back`).
+6. On Render (Environment), set:
+   - `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, from step 5.
+   - `PUBLIC_URL`, for example `https://draw-it-out.onrender.com`. It must match the redirect URI exactly.
+7. If your district limits third-party apps, a Google Workspace admin allows the app in **Admin console → Security → API controls → App access control**, using the client ID.
+
+Until both variables are set, the Drive row does not appear, and nothing else changes.
+
 ## Translations for multilingual learners
 - **You write the translations; the app never calls a translation service.** A question can carry its own words in up to 12 languages (Spanish, Arabic, Haitian Creole, French, Somali, Vietnamese, Chinese, Portuguese, Bengali, Hindi, Urdu, Persian, Pashto, Nepali, Burmese, Swahili, Amharic, Russian, Ukrainian, Korean, Filipino): the question text, each Sort lane and card, and each piece label.
 - **In the question editor**: **Translations** (under the question) → *Add a language*, then type each part under the English. A chip shows how many parts are still blank (*Spanish · 2 blank*, or ✓). Anything left blank stays English for that student. Bold works with Ctrl+B.

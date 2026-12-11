@@ -11,7 +11,7 @@ const PORT = process.env.PORT || 3000;
 const PUB = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
 const MAX_STU = 60, MAX_ROOMS = +process.env.MAX_ROOMS || 200;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml' };
-const ROUTES = { '/': 'index.html', '/teacher': 'teacher.html', '/class': 'class.html', '/sets': 'sets.html', '/tests': 'tests.html', '/gradebook': 'gradebook.html', '/projector': 'projector.html', '/start': 'landing.html', '/join': 'index.html', '/favicon.ico': 'favicon.svg' };
+const ROUTES = { '/': 'index.html', '/teacher': 'teacher.html', '/class': 'class.html', '/sets': 'sets.html', '/tests': 'tests.html', '/gradebook': 'gradebook.html', '/projector': 'projector.html', '/start': 'landing.html', '/join': 'index.html', '/drive-done': 'drive-done.html', '/favicon.ico': 'favicon.svg' };
 
 // ---- static files ----
 // Text files are compressed once (gzip) and kept in memory with an ETag, so a repeat load on school wifi is a tiny 304 reply.
@@ -38,10 +38,10 @@ function loadStatic(f, cb) {
 // attributes). Images may be this site, data: (photos, the QR code) or blob: (a photo being resized). The only network connection
 // the page may open is back to this site, including the WebSocket. Nothing may frame these pages.
 const inlineScriptHashes = html => [...html.matchAll(/<script(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script>/gi)].map(m => "'sha256-" + createHash('sha256').update(m[1]).digest('base64') + "'");
-const cspFor = (hashes, host) => {
+const cspFor = (hashes, host) => { // (connect-src also allows Google's Drive API when Drive backup is set up)
   const h = typeof host === 'string' && /^[A-Za-z0-9.\-:\[\]]{1,100}$/.test(host) ? host : ''; // the Host header is only used when it looks like a host name
   return ["default-src 'self'", "script-src 'self' " + (hashes || []).join(' '), "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:", "font-src 'self'",
-    "connect-src 'self'" + (h ? ' ws://' + h + ' wss://' + h : ''), "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'"].join('; ');
+    "connect-src 'self'" + (h ? ' ws://' + h + ' wss://' + h : '') + (driveOn() ? ' ' + G.api : ''), "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'"].join('; ');
 };
 const secure = (req, res) => {
   res.setHeader('X-Frame-Options', 'DENY'); // (frame-ancestors in the CSP says the same for newer browsers)
@@ -55,6 +55,7 @@ const server = http.createServer((req, res) => {
   if (p.includes('\0')) { res.statusCode = 400; return res.end('Bad request'); } // fs would throw and the request would hang
   if (p === '/healthz') { res.setHeader('Cache-Control', 'no-store'); return res.end(req.method === 'HEAD' ? undefined : 'ok'); } // for an uptime monitor
   if (p.startsWith('/api/move/')) return moveRoute(req, res, p.slice(10));
+  if (p.startsWith('/api/drive/')) return driveRoute(req, res, p.slice(11), new URL(req.url, 'http://x').searchParams);
   // /Teacher, /teacher/ and /join all work: page names ignore capitals and a trailing slash
   const route = ROUTES[p] || ROUTES[(p.length > 1 ? p.replace(/\/+$/, '') : p).toLowerCase()];
   const f = path.join(PUB, route || p);
@@ -126,6 +127,82 @@ function moveRoute(req, res, id) {
   });
   req.on('error', () => { done = true; if (moves.get(id) === slot) moves.delete(id); });
   req.setTimeout(60e3, () => fail(408, 'Too slow'));
+}
+
+// ---- Google Drive backup ----
+// Each teacher's backup goes into the hidden app folder of their OWN Google Drive (scope drive.appdata: this app sees only
+// its own files there, nothing else in their Drive). The browser talks to Drive directly. This server only does the two steps
+// that need the app's client secret: swapping the sign-in code for tokens, and swapping the long-lived refresh token for a
+// one-hour access token. It stores neither: the refresh token is kept in the teacher's browser.
+// Off unless GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set (README: "Google Drive backup: setting it up").
+const G = {
+  id: process.env.GOOGLE_CLIENT_ID || '', secret: process.env.GOOGLE_CLIENT_SECRET || '',
+  auth: process.env.GOOGLE_AUTH_URL || 'https://accounts.google.com/o/oauth2/v2/auth',
+  token: process.env.GOOGLE_TOKEN_URL || 'https://oauth2.googleapis.com/token',
+  revoke: process.env.GOOGLE_REVOKE_URL || 'https://oauth2.googleapis.com/revoke',
+  api: (process.env.GOOGLE_API_ORIGIN || 'https://www.googleapis.com').replace(/\/+$/, ''),
+};
+const driveOn = () => !!(G.id && G.secret);
+const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata openid email';
+const driveHits = new Map(); // ip -> { n, at }: token swaps per address, 10 minutes
+function siteOrigin(req) {
+  if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL.replace(/\/+$/, '');
+  const xf = process.env.TRUST_PROXY && String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+  return ((xf === 'https' || req.socket.encrypted) ? 'https' : 'http') + '://' + req.headers.host;
+}
+async function googleToken(params) {
+  const r = await fetch(G.token, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: G.id, client_secret: G.secret, ...params }), signal: AbortSignal.timeout(15000) });
+  let j = {}; try { j = await r.json(); } catch {}
+  return { ok: r.ok, j };
+}
+const emailOf = idt => { try { const e = JSON.parse(Buffer.from(String(idt).split('.')[1], 'base64url').toString()).email; return typeof e === 'string' && e.length <= 120 ? e : ''; } catch { return ''; } };
+function readJson(req, max, cb) {
+  const parts = []; let size = 0, bad = false;
+  req.on('data', c => { size += c.length; if (size > max) { bad = true; req.destroy(); } else parts.push(c); });
+  req.on('end', () => { if (bad) return; let j = null; try { j = JSON.parse(Buffer.concat(parts).toString()); } catch {} cb(j); });
+  req.on('error', () => {});
+}
+function driveRoute(req, res, what, qs) {
+  res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'no-referrer');
+  const json = (st, o) => { res.statusCode = st; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(o)); };
+  const back = frag => { res.statusCode = 302; res.setHeader('Location', '/drive-done#' + new URLSearchParams(frag)); res.end(); }; // the tokens ride in the #fragment, which is never sent to a server or logged
+  if (what === 'config') return json(200, { on: driveOn(), api: driveOn() ? G.api : null });
+  if (!driveOn()) return json(404, { error: 'Drive backup is not set up on this server.' });
+  const state = String(qs.get('s') || qs.get('state') || '');
+  if (what === 'start' && req.method === 'GET') { // the popup starts here and goes to Google's sign-in
+    if (!/^[A-Za-z0-9]{16,64}$/.test(state)) return json(400, { error: 'bad state' });
+    const u = new URL(G.auth);
+    Object.entries({ client_id: G.id, redirect_uri: siteOrigin(req) + '/api/drive/back', response_type: 'code', scope: DRIVE_SCOPE, access_type: 'offline', prompt: 'consent', state }).forEach(([k, v]) => u.searchParams.set(k, v));
+    res.statusCode = 302; res.setHeader('Location', u.toString()); return res.end();
+  }
+  if (what === 'back' && req.method === 'GET') { // Google sends the popup back here with a one-time code
+    if (!/^[A-Za-z0-9]{16,64}$/.test(state)) return json(400, { error: 'bad state' });
+    if (qs.get('error') || !qs.get('code')) return back({ s: state, err: qs.get('error') === 'access_denied' ? 'You said no to Google Drive.' : 'Google did not sign you in.' });
+    googleToken({ code: qs.get('code'), redirect_uri: siteOrigin(req) + '/api/drive/back', grant_type: 'authorization_code' }).then(({ ok, j }) => {
+      if (!ok || !j.access_token || !j.refresh_token) return back({ s: state, err: 'Google did not finish signing you in. Try again.' });
+      if (!String(j.scope || '').includes('drive.appdata')) return back({ s: state, err: 'Tick the box that lets Draw It Out use its own Google Drive folder, then try again.' });
+      back({ s: state, rt: j.refresh_token, at: j.access_token, exp: String(Date.now() + (Number(j.expires_in) || 3600) * 1000), em: emailOf(j.id_token) });
+    }, () => back({ s: state, err: 'Could not reach Google. Try again.' }));
+    return;
+  }
+  if ((what === 'token' || what === 'revoke') && req.method === 'POST') {
+    const origin = req.headers.origin; if (origin && origin.replace(/^https?:\/\//, '') !== req.headers.host) return json(403, { error: 'Forbidden' });
+    const ip = ipOf(req), now = Date.now(), h = driveHits.get(ip);
+    const n = h && now - h.at < 600e3 ? h.n + 1 : 1; driveHits.set(ip, { n, at: n === 1 ? now : h.at });
+    if (driveHits.size > 5000) driveHits.clear();
+    if (n > 300) return json(429, { error: 'Too many requests. Wait a few minutes.' }); // a whole school shares one address
+    return readJson(req, 4096, async b => {
+      const rt = b && typeof b.rt === 'string' && b.rt.length >= 10 && b.rt.length <= 512 ? b.rt : '';
+      if (!rt) return json(400, { error: 'bad request' });
+      try {
+        if (what === 'revoke') { await fetch(G.revoke, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: rt }), signal: AbortSignal.timeout(15000) }).catch(() => {}); return json(200, { ok: true }); }
+        const { ok, j } = await googleToken({ refresh_token: rt, grant_type: 'refresh_token' });
+        if (!ok) return json(j.error === 'invalid_grant' ? 401 : 502, { error: j.error === 'invalid_grant' ? 'gone' : 'Google did not answer. Try again later.' });
+        json(200, { at: j.access_token, exp: Date.now() + (Number(j.expires_in) || 3600) * 1000 });
+      } catch { json(502, { error: 'Could not reach Google.' }); }
+    });
+  }
+  return json(404, { error: 'Not found' });
 }
 
 // ---- rooms: all state in memory (ponytail: lost on restart; add a DB only if that hurts) ----
