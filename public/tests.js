@@ -95,14 +95,15 @@ function restoreTest() {
 let saveT = 0;
 let drawsCap = null; // { 'studentKey|questionNumber': 'data:image/jpeg;base64,…' }, taken when the test is closed
 function record() {
-  const qs = T.qs.map(q => ({ kind: q.kind, pts: q.pts, text: q.text }));
+  const sv = saved(), tg = sv && sv.id === T.id && Array.isArray(sv.tags) ? sv.tags : [];
+  const qs = T.qs.map((q, i) => ({ kind: q.kind, pts: q.pts, text: q.text, tags: tg[i] || [] }));
   return {
     id: T.id, code, className: per.name, title: T.title, at: T.startedAt, state: T.state, released: !!T.released, hasDraw: !!T.hasDraw, qs,
     students: stu.slice().sort(byName).map(s => ({ rid: s.rid, name: full(s), per: s.pts, c: T.qs.map((q, i) => notes[s.id + ':' + i] || ''), total: s.total, of: s.of, done: s.done, graded: s.graded })), saved: Date.now(), ...(drawsCap ? { draws: drawsCap } : {})
   };
 }
 // (the Gradebook keeps which scores you have typed into Skyward on the same record, so a save here keeps them)
-async function saveRecord() { const old = await testGet(T.id), r = record(); if (old && old.entered) r.entered = old.entered; if (old && old.partA) r.partA = old.partA; if (!r.draws && old && old.draws) r.draws = old.draws; return testPut(r); }
+async function saveRecord() { const old = await testGet(T.id), r = record(); if (old && Array.isArray(old.qs)) r.qs.forEach((q, i) => { if (old.qs[i] && Array.isArray(old.qs[i].tags)) q.tags = old.qs[i].tags; }); /* the saved record wins: a tag renamed since the test started stays renamed */ if (old && old.entered) r.entered = old.entered; if (old && old.partA) r.partA = old.partA; if (!r.draws && old && old.draws) r.draws = old.draws; return testPut(r); }
 function persist() { clearTimeout(saveT); saveT = setTimeout(() => { if (T) saveRecord(); }, 1200); }
 const flush = () => { clearTimeout(saveT); return T ? saveRecord() : Promise.resolve(true); };
 window.addEventListener('pagehide', () => { if (T) flush(); });
@@ -189,16 +190,80 @@ function setup() {
 function hereNote() { const n = $('#there'); if (n) n.textContent = here ? here + (here === 1 ? ' student is' : ' students are') + ' in the class now.' : 'No students have joined yet. They can still join after you start.'; }
 function start(set) {
   const qs = set.questions, out = [];
-  qs.forEach((q, i) => { if (draft.picks[i].on) out.push({ ...qPayload(q), pts: draft.picks[i].pts }); });
+  const tags = []; // each included question's tags (set tags plus its own), for the Dashboard: kept on this computer, never sent to the server
+  qs.forEach((q, i) => { if (draft.picks[i].on) { out.push({ ...qPayload(q), pts: draft.picks[i].pts }); tags.push(SK.tagsOf(q, set)); } });
   if (!out.length) return;
   const minutes = +draft.minutes > 0 ? Math.min(180, Math.round(+draft.minutes)) : 0;
   const def = { id: Math.random().toString(36).slice(2, 12), title: draft.title.trim() || set.name, qs: out, minutes, showScores: draft.show, at: Date.now() };
-  try { store[DEF] = JSON.stringify(def); } catch { try { store.removeItem(DEF); } catch {} } // (a test with big photos may not fit: it just cannot be restored)
+  try { store[DEF] = JSON.stringify({ ...def, tags }); } catch { try { store.removeItem(DEF); } catch {} } // (a test with big photos may not fit: it just cannot be restored)
   ws.send({ t: 'tstart', ...def });
 }
 
 // ---- 2. the students ----
+// ---- the live monitor: shown while a test is open. Progress only: which questions are answered, never whether they are right. ----
+const QUIET_MS = 3 * 60e3;
+const mins = ms => Math.max(1, Math.round(ms / 60e3)) + ' min';
+// working | quiet | offline | done, for one student right now
+function statusOf(s, now) {
+  if (s.done) return 'done';
+  if (!s.live) return 'offline';
+  return now - (s.last || T.startedAt || now) > QUIET_MS ? 'quiet' : 'working';
+}
+function monitorFacts() {
+  const now = Date.now(), n = T.qs.length, joined = new Set(stu.map(s => s.rid).filter(Boolean));
+  const absent = TM.roster.filter(e => !joined.has(e.rid));
+  const rows = stu.map(s => ({ s, st: statusOf(s, now), idle: now - (s.last || T.startedAt || now) }));
+  const count = k => rows.filter(r => r.st === k).length;
+  const perQ = T.qs.map((q, i) => ({ done: stu.filter(s => s.ans && s.ans[i]).length, on: stu.filter(s => !s.done && s.cur === i).length }));
+  const sorted = rows.slice().sort((a, b) => ({ offline: 0, quiet: 1, working: 2, done: 3 }[a.st] - { offline: 0, quiet: 1, working: 2, done: 3 }[b.st]) || a.s.answered - b.s.answered || byName(a.s, b.s));
+  const med = (() => { const v = stu.map(s => s.answered).sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : 0; })();
+  return { now, n, absent, rows: sorted, perQ, med, working: count('working'), quiet: count('quiet'), offline: count('offline'), done: count('done') };
+}
+function monitor(body) {
+  const F = monitorFacts(), n = F.n, total = stu.length + F.absent.length;
+  if (!stu.length && !F.absent.length) return body.append(h('p', { className: 'empty', textContent: 'No students have joined this test yet.' }));
+  const tile = (cls, big, label, sub) => h('div', { className: 'mtile ' + cls }, h('b', { textContent: big }), h('span', { className: 'ml', textContent: label }), h('small', { textContent: sub || '' }));
+  const need = F.quiet + F.offline + F.absent.length;
+  body.append(h('div', { className: 'mtiles' },
+    tile('good', F.done + ' of ' + total, 'Handed in', F.done === total ? 'everyone is in' : ''),
+    tile('', String(F.working), 'Working now', 'median ' + F.med + ' of ' + n + ' answered'),
+    tile(need ? 'warn' : '', String(need), 'Need a look', need ? [F.quiet && F.quiet + ' quiet', F.offline && F.offline + ' offline', F.absent.length && F.absent.length + ' not joined'].filter(Boolean).join(' · ') : 'nobody is stuck'),
+    tile('', T.left != null ? mins(T.left - (performance.now() - leftAt)) : 'No limit', 'Time left', T.left != null ? 'students may hand in early' : '')));
+  // who to walk over to: offline or quiet, longest first
+  const watch = F.rows.filter(r => r.st === 'offline' || r.st === 'quiet');
+  if (watch.length || F.absent.length) {
+    const box = h('div', { className: 'mwatch', role: 'region', 'aria-label': 'Students who need a look' }, h('h3', { textContent: 'Walk over to' }));
+    watch.forEach(r => box.append(h('div', { className: 'mw ' + r.st }, h('b', { textContent: disp(r.s) }), h('span', { textContent: r.st === 'offline' ? 'Offline with ' + r.s.answered + ' of ' + n + ' answered. Their answers are saved; they can rejoin.' : 'No activity for ' + mins(r.idle) + ' · ' + r.s.answered + ' of ' + n + ' answered.' }))));
+    if (F.absent.length) box.append(h('div', { className: 'mw' }, h('b', { textContent: 'Not joined' }), h('span', { textContent: F.absent.map(e => (e.first + (e.last ? ' ' + Array.from(e.last)[0] + '.' : '')).trim()).join(', ') })));
+    body.append(box);
+  }
+  // each question: how many have answered it, so a question that holds everyone up stands out
+  const lo = Math.min(...F.perQ.map(q => q.done)), hi = Math.max(...F.perQ.map(q => q.done)), slow = stu.length >= 3 && hi - lo >= Math.max(2, 0.25 * stu.length) ? F.perQ.findIndex(q => q.done === lo) : -1;
+  const strip = h('div', { className: 'qstrip', role: 'group', 'aria-label': 'Answers so far, by question' });
+  T.qs.forEach((q, i) => strip.append(h('div', { className: 'qs' + (i === slow ? ' slow' : '') },
+    h('b', { textContent: 'Q' + (i + 1) }), h('span', { className: 'kchip ' + (q.kind === 'draw' ? 'draw' : 'auto'), textContent: KIND[kindOf(q)] }),
+    h('div', { className: 'tbar' }, h('i', { style: 'width:' + Math.round(100 * F.perQ[i].done / Math.max(1, stu.length)) + '%' })),
+    h('small', { textContent: F.perQ[i].done + ' of ' + stu.length + ' answered' + (F.perQ[i].on ? ' · ' + F.perQ[i].on + ' on it now' : '') + (i === slow ? ' · slowest' : '') }))));
+  body.append(h('section', {}, h('h3', { className: 'mh', textContent: 'Questions' }), strip));
+  // every student: a dot per question
+  const tb = h('tbody');
+  F.rows.forEach(r => {
+    const s = r.s, dots = h('div', { className: 'qdots', role: 'img', 'aria-label': 'Answered ' + s.answered + ' of ' + n + (s.done ? '' : ', now on question ' + (s.cur + 1)) });
+    T.qs.forEach((q, i) => dots.append(h('span', { className: 'qd' + (s.ans && s.ans[i] ? ' on' : '') + (!s.done && s.cur === i ? ' cur' : ''), title: 'Question ' + (i + 1) })));
+    const chipFor = { done: chip('Handed in', 'good'), working: chip('Working', 'warn'), quiet: chip('Quiet ' + mins(r.idle), 'bad'), offline: chip('Offline', 'bad') }[r.st];
+    const act = h('div', { className: 'trow', style: 'gap:6px' });
+    if (T.left != null && !s.done) act.append(h('button', { className: 'b sm', textContent: '+5 min', title: 'Give this student 5 more minutes', onclick: () => ws.send({ t: 'textra', id: s.id, min: 5 }) }));
+    if (s.done) act.append(h('button', { className: 'b sm', textContent: 'Reopen', title: 'Let this student change their answers again', onclick: () => ws.send({ t: 'treopen', id: s.id }) }));
+    tb.append(h('tr', { className: 'mr ' + r.st }, h('td', { className: 'nm', textContent: disp(s) }), h('td', {}, dots), h('td', {}, chipFor), h('td', {}, act)));
+  });
+  body.append(h('section', {}, h('h3', { className: 'mh', textContent: 'Students' }), h('p', { className: 'tnote', textContent: 'A filled dot is a question they have answered; a ring is the one they are on. This shows progress only. Scores appear when you end the test.' }),
+    h('table', { className: 'ttable mon' }, h('thead', {}, h('tr', {}, ...['Student', 'Questions', 'Status', ''].map(t => h('th', { textContent: t })))), tb)));
+}
+setInterval(() => { if (T && T.state === 'open' && tab === 'students' && $('#tbody')) renderStudentsPane(); }, 15000); // "quiet for N minutes" changes with no message from the server
+function renderStudentsPane() { const b = $('#tbody'); if (b) { b.replaceChildren(); renderStudents(b); } }
+
 function renderStudents(body) {
+  if (T.state === 'open') return monitor(body);
   const rows = stu.slice().sort(byName), n = T.qs.length;
   if (!rows.length) return body.append(h('p', { className: 'empty', textContent: 'No students have joined this test yet.' }));
   const tb = h('tbody');

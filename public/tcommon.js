@@ -322,7 +322,7 @@ const testsDeleteFor = code => idbDo((d, ok) => {
 const cleanTest = r => {
   if (!r || typeof r !== 'object' || typeof r.id !== 'string' || r.id.length > 80 || !/^[A-Z0-9]{4,10}$/.test(r.code) || !Number.isFinite(r.at)) return null;
   const s = (v, k) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, k), n = (v, hi) => (Number.isFinite(v) && v >= 0 && v <= hi ? v : null);
-  const qs = (Array.isArray(r.qs) ? r.qs : []).slice(0, 40).map(q => q && typeof q === 'object' ? { kind: ['sort', 'pieces', 'draw'].includes(q.kind) ? q.kind : 'draw', pts: n(q.pts, 100) || 0, text: s(q.text, 140) } : null).filter(Boolean);
+  const qs = (Array.isArray(r.qs) ? r.qs : []).slice(0, 40).map(q => q && typeof q === 'object' ? { kind: ['sort', 'pieces', 'draw'].includes(q.kind) ? q.kind : 'draw', pts: n(q.pts, 100) || 0, text: s(q.text, 140), tags: SK.cleanTags(q.tags).tags } : null).filter(Boolean); // tags are teacher-only: kept here, never sent to the server
   if (!qs.length) return null;
   const students = (Array.isArray(r.students) ? r.students : []).slice(0, 200).map(x => x && typeof x === 'object' ? ({
     rid: typeof x.rid === 'string' && x.rid.length <= 20 ? x.rid : null, name: s(x.name, 60), per: qs.map((q, i) => n((x.per || [])[i], 1000)), c: qs.map((q, i) => s((x.c || [])[i], 300)),
@@ -374,6 +374,18 @@ tagHistoryHooks.push((fromKey, toKey, label) => lessonsWhere(r => (r.tags || [])
   r.tags.forEach(t => { const k = SK.tagKey(t), lab = k === fromKey ? label : t; if (lab && !seen.has(SK.tagKey(lab))) { seen.add(SK.tagKey(lab)); out.push(lab); } });
   return { ...r, tags: out };
 }));
+
+// the same for tests: a question's tags follow a rename, merge or delete
+function testsWhere(test, change) {
+  return idbDo((d, ok) => {
+    const tx = d.transaction('tests', 'readwrite'), st = tx.objectStore('tests'); let n = 0;
+    st.openCursor().onsuccess = e => { const c = e.target.result; if (!c) return; if (test(c.value)) { n++; c.update(change(c.value)); } c.continue(); };
+    tx.oncomplete = () => ok(n); tx.onerror = tx.onabort = () => ok(0);
+  }).then(x => x || 0);
+}
+tagHistoryHooks.push((fromKey, toKey, label) => testsWhere(r => (r.qs || []).some(q => (q.tags || []).some(t => SK.tagKey(t) === fromKey)), r => ({
+  ...r, qs: r.qs.map(q => { const out = [], seen = new Set(); (q.tags || []).forEach(t => { const k = SK.tagKey(t), lab = k === fromKey ? label : t; if (lab && !seen.has(SK.tagKey(lab))) { seen.add(SK.tagKey(lab)); out.push(lab); } }); return { ...q, tags: out }; })
+})));
 
 // ---- folders: group sets by unit ----
 const MAX_FOLDERS = 40;

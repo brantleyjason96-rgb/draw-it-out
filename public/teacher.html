@@ -355,7 +355,8 @@ function welcomeCard(p) {
     el('div', { className: 'mut wsteps', textContent: '1 Name your class · 2 Start it · 3 Share the code' }));
 }
 let lessonList = []; // saved lesson history, for the strip on each class card
-const refreshLessons = () => lessonsAll().then(l => { lessonList = l; if (tab === 'classes') renderClasses(); renderBackup(); });
+const refreshLessons = () => Promise.all([lessonsAll(), testsAll()]).then(([l, t]) => { lessonList = l.concat(MK.fromTests(t)); // closed tests count in the strip too
+   if (tab === 'classes') renderClasses(); renderBackup(); });
 function renderClasses() {
   const box = $('#classes'); box.innerHTML = '';
   const fresh = periods.length === 1 && !(store.do_welcomed === '1') && !lastSet(periods[0].code) && !loadTM(periods[0].code).teams.length && !loadTM(periods[0].code).roster.length;
