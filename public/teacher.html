@@ -304,7 +304,7 @@ h1{font-size:var(--fs-4xl);letter-spacing:-.01em}
   </div>
  </div>
 
- <div class="bkrow" id="bk"><b id="bkt"></b><span class="mut" id="bkd"></span><span style="flex:1"></span><button class="b sm pri" id="bkup">Back up now</button><button class="b sm" id="rst">Restore</button><input type="file" id="restore" accept=".json,application/json" hidden></div>
+ <div class="bkrow" id="bk"><b id="bkt"></b><span class="mut" id="bkd"></span><span style="flex:1"></span><button class="b sm pri" id="bkup">Back up now</button><button class="b sm" id="rst">Restore</button><button class="b sm" id="mvsend" title="Send everything to another computer or browser with a one-time code">Move…</button><button class="b sm" id="mvget">Get from another computer</button><input type="file" id="restore" accept=".json,application/json" hidden></div>
 </main>
 
 <dialog id="icondlg" class="icdlg">
@@ -575,7 +575,7 @@ function renderBackup() {
   const stale = backupStale();
   $('#bk').classList.toggle('stale', stale);
   $('#bkt').textContent = stale ? 'Class lists live only on this computer.' : 'Your work is backed up.';
-  $('#bkd').textContent = backupText() + '. A backup file lets you move to another computer.';
+  $('#bkd').textContent = backupText() + '. New computer or browser? Use Move.';
 }
 
 // One "New set" button: every way to start a set
@@ -597,6 +597,9 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && menu) clos
 $('#impfile').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f && await importSetsFile(f)) { renderSets(); renderShelf(); } };
 $('#bkup').onclick = async () => { await doBackup(); renderBackup(); };
 $('#rst').onclick = () => $('#restore').click();
+const afterMove = () => location.reload(); // class lists, periods and keys are read at load, so start fresh with what arrived
+$('#mvsend').onclick = async () => { await sendMove(); renderBackup(); };
+$('#mvget').onclick = () => getMove(afterMove);
 $('#restore').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) doRestore(f, () => { renderClasses(); renderSets(); renderBackup(); }); };
 
 // ---- Teams tab: names, icons, colours and order, one class at a time ----

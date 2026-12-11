@@ -215,7 +215,7 @@ setCpick(per().name); $('#code').textContent = code; $('#pname').textContent = p
 
 const S = { mview: 'draw', q: { question: '', bg: 'graph', img: null }, sk: null, revealed: false, projSum: false, simple: false, im: null, spot: null, picks: [], hide: true, board: false, frozen: false, phist: [], stu: new Map(), conn: false };
 let TM = loadTM(code); TM.scores = TM.scores || {};
-const save = () => saveTM(code, TM);
+const save = () => { if (DEMO || periodOf(code)) saveTM(code, TM); }; // a class removed in another tab is not written back
 const sendSetup = withScores => ws.send({ t: 'setup', teams: TM.teams, roster: pubRoster(TM), cap: TM.cap, mpts: TM.mpts, scores: withScores ? TM.scores : undefined });
 // Another device (or a student joining) can change teams and the class list on the server; keep this copy in step.
 // Names exist only where the class list was uploaded, so entries are merged by id and a new entry shows initials.
@@ -488,7 +488,7 @@ function tagsFor(q) { // the question's tags as they are in the sets right now: 
 }
 function startLesson(at, q) { qAt = Number.isFinite(at) && at > 0 ? at : (qAt || 0); qTags = q && (q.question || q.img) ? (sets.length ? tagsFor(q) : null) : []; } // null = the sets have not loaded yet (a page reload): looked up when the record is saved
 function lessonRecord() {
-  const q = S.q; if (DEMO || store['do_remote_' + code] || !qAt || !q || !(q.question || q.img)) return null;
+  const q = S.q; if (DEMO || store['do_remote_' + code] || !periodOf(code) || !qAt || !q || !(q.question || q.img)) return null; // a removed class leaves no names behind
   const sort = q.kind === 'sort', sk = S.sk, cards = sort && q.sort ? q.sort.cards : [];
   if (sort && !sk) return null; // the answer key comes with the question; without it there is nothing to score
   const placing = !!q.model && hasKey(), full = placing ? modelFull() : null; // pieces are scored like cards, when the key is here
@@ -722,12 +722,12 @@ function renderSet() {
 function mv(i, d) {
   const j = i + d, a = qs(); if (j < 0 || j >= a.length) return;
   [a[i], a[j]] = [a[j], a[i]]; if (cur === i) cur = j; else if (cur === j) cur = i;
-  setCurIdx(cur); persistSets(); renderSet();
+  setCurIdx(cur); touchSet(activeSet()); persistSets(); renderSet();
 }
 async function rm(i) {
   if (!await ask('It is removed from this set.', { title: 'Delete this question?', ok: 'Delete', cancel: 'Keep', danger: true })) return;
   qs().splice(i, 1); if (i < cur) cur--; else if (i === cur) cur = -1;
-  setCurIdx(cur); persistSets(); renderSet();
+  setCurIdx(cur); touchSet(activeSet()); persistSets(); renderSet();
 }
 $('#qqin').addEventListener('input', () => { $('#qqsend').disabled = !$('#qqin').value.trim(); });
 $('#qqin').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#qq').requestSubmit(); } }); // Enter sends, Shift+Enter makes a new line

@@ -323,7 +323,7 @@ const scoreMax = list => Math.max(1, ...list.map(x => x.score));
 // WebSocket with automatic reconnect. onopen runs on every (re)connect so pages can re-handshake.
 function connect(onmsg, onopen, onstatus) {
   let ws, delay = 500, closed = false;
-  const api = { send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }, open() { return !!ws && ws.readyState === 1; }, close() { closed = true; if (ws) ws.close(); } };
+  const api = { send(o) { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(o)); return true; } return false; }, open() { return !!ws && ws.readyState === 1; }, close() { closed = true; if (ws) ws.close(); } };
   (function open() {
     ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
     ws.onopen = () => { delay = 500; onstatus && onstatus(true); onopen(); };

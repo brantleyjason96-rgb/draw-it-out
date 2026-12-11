@@ -52,7 +52,9 @@ const matchEtag = (hdr, tag) => !!hdr && (hdr.trim() === '*' || hdr.split(',').s
 const CACHE = { '.woff2': 'public, max-age=604800', '.svg': 'public, max-age=86400' }; // everything else is revalidated each time (cheap with the ETag)
 const server = http.createServer((req, res) => {
   let p; try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.statusCode = 400; return res.end('Bad request'); }
+  if (p.includes('\0')) { res.statusCode = 400; return res.end('Bad request'); } // fs would throw and the request would hang
   if (p === '/healthz') { res.setHeader('Cache-Control', 'no-store'); return res.end(req.method === 'HEAD' ? undefined : 'ok'); } // for an uptime monitor
+  if (p.startsWith('/api/move/')) return moveRoute(req, res, p.slice(10));
   // /Teacher, /teacher/ and /join all work: page names ignore capitals and a trailing slash
   const route = ROUTES[p] || ROUTES[(p.length > 1 ? p.replace(/\/+$/, '') : p).toLowerCase()];
   const f = path.join(PUB, route || p);
@@ -83,6 +85,48 @@ const server = http.createServer((req, res) => {
     res.end(req.method === 'HEAD' ? undefined : body);
   });
 });
+
+// ---- moving a teacher's data to another computer ----
+// The teacher's browser encrypts a full backup with a key made from a one-time code (WebCrypto, AES-GCM), and sends only the
+// ciphertext here, filed under a hash of that code. The server never sees the code, so it cannot read the names inside.
+// The other computer types the code, fetches the ciphertext once (it is deleted on the first read) and decrypts it.
+// Held in memory for 15 minutes; a restart loses it, and the teacher just makes a new code.
+const MOVE_MS = 15 * 60e3, MOVE_MAX = +process.env.MOVE_MAX_BYTES || 12e6, MOVE_SLOTS = 25, MOVE_PER_IP = 3, MOVE_MISSES = 30;
+const moves = new Map(), moveMiss = new Map(); // id -> { buf, at, ip };  ip -> { n, at } wrong codes tried
+function moveRoute(req, res, id) {
+  res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Content-Type-Options', 'nosniff');
+  const end = (s, m) => { res.statusCode = s; res.setHeader('Content-Type', 'text/plain; charset=utf-8'); res.end(m); };
+  if (!/^[a-f0-9]{64}$/.test(id)) return end(404, 'Not found');
+  const now = Date.now(), ip = ipOf(req);
+  moves.forEach((v, k) => { if (now - v.at > MOVE_MS) moves.delete(k); });
+  moveMiss.forEach((v, k) => { if (now - v.at > MOVE_MS) moveMiss.delete(k); });
+  if (req.method === 'GET') {
+    const miss = moveMiss.get(ip);
+    if (miss && miss.n >= MOVE_MISSES) return end(429, 'Too many wrong codes. Wait 15 minutes.');
+    const v = moves.get(id);
+    if (!v || !v.buf) { moveMiss.set(ip, { n: (miss ? miss.n : 0) + 1, at: now }); return end(404, 'Not found'); }
+    moves.delete(id); // one pickup only
+    res.setHeader('Content-Type', 'application/octet-stream'); res.setHeader('Content-Length', v.buf.length);
+    return res.end(v.buf);
+  }
+  if (req.method !== 'POST') return end(405, 'Method not allowed');
+  // a page on this site only: a POST from anywhere else could fill the slots
+  const origin = req.headers.origin; if (origin && origin.replace(/^https?:\/\//, '') !== req.headers.host) return end(403, 'Forbidden');
+  if (moves.has(id)) return end(409, 'Taken');
+  if (moves.size >= MOVE_SLOTS || [...moves.values()].filter(v => v.ip === ip).length >= MOVE_PER_IP) return end(503, 'Busy. Try again in a few minutes.');
+  if (+req.headers['content-length'] > MOVE_MAX) return end(413, 'Too big');
+  const slot = { buf: null, at: now, ip }; moves.set(id, slot); // the slot is held while the upload arrives, so the limits above count it
+  const parts = []; let size = 0, done = false;
+  const fail = (st, msg) => { done = true; if (moves.get(id) === slot) moves.delete(id); res.on('finish', () => req.destroy()); end(st, msg); };
+  req.on('data', c => { if (done) return; size += c.length; if (size > MOVE_MAX) fail(413, 'Too big'); else parts.push(c); });
+  req.on('end', () => {
+    if (done) return;
+    if (size < 29) return fail(400, 'Empty'); // at least the 12-byte IV, the 16-byte tag and one byte
+    done = true; slot.buf = Buffer.concat(parts); slot.at = Date.now(); end(201, 'ok');
+  });
+  req.on('error', () => { done = true; if (moves.get(id) === slot) moves.delete(id); });
+  req.setTimeout(60e3, () => fail(408, 'Too slow'));
+}
 
 // ---- rooms: all state in memory (ponytail: lost on restart; add a DB only if that hurts) ----
 const rooms = new Map();
@@ -122,7 +166,10 @@ function cleanObj(o, d) {
   }
   return null;
 }
-const cleanList = (a, d) => (Array.isArray(a) ? a.slice(0, MAX_OBJS).map(o => cleanObj(o, d)).filter(Boolean) : []);
+// every drawing has a budget of points in all, so one page cannot fill the server's memory (a full page of handwriting is well under it)
+const MAX_TOTAL_PTS = +process.env.MAX_TOTAL_PTS || 60000;
+const ptsIn = objs => objs.reduce((n, o) => n + (o.pts ? o.pts.length : 2), 0);
+const cleanList = (a, d) => { let n = 0; return (Array.isArray(a) ? a.slice(0, MAX_OBJS).map(o => cleanObj(o, d)).filter(Boolean) : []).filter(o => (n += o.pts ? o.pts.length : 2) <= MAX_TOTAL_PTS); };
 // Questions may carry <b> <i> <u> <br> and nothing else; any other tag is stripped, stray < > are escaped.
 function cleanHtml(s) {
   return String(s || '').slice(0, 2000).split(/(<[^>]*>)/).map(tok => {
@@ -135,7 +182,7 @@ function cleanHtml(s) {
 }
 const BGS = ['graph', 'lined', 'blank', 'photo', 'orbit', 'rings', 'phases', 'plates']; // the last four are drawn diagrams (public/common.js)
 function cleanQ(q = {}) {
-  const img = typeof q.img === 'string' && q.img.startsWith('data:image/jpeg;base64,') && q.img.length < 4e6 ? q.img : null;
+  const img = typeof q.img === 'string' && q.img.length < 4e6 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(q.img) ? q.img : null;
   let bg = BGS.includes(q.bg) ? q.bg : 'graph';
   if (bg === 'photo' && !img) bg = 'blank';
   return { question: cleanHtml(q.question), bg, img };
@@ -523,7 +570,7 @@ const ipOf = req => {
 const perIp = new Map();
 const newTok = () => randomUUID() + randomUUID();
 // Tests mode (self-paced scored tests): see testmode.js
-const tests = makeTests({ tx, live, toHosts, cleanQuestion, cleanObj, cleanList, cleanPlace, cleanPl, pieceRight, dm, cstr, isNum, joinedMsg, MAX_OBJS, MAX_PTS, randomUUID });
+const tests = makeTests({ tx, live, toHosts, cleanQuestion, cleanObj, cleanList, cleanPlace, cleanPl, pieceRight, dm, cstr, isNum, joinedMsg, MAX_OBJS, MAX_PTS, MAX_TOTAL_PTS, ptsIn, randomUUID });
 // teacher messages that only make sense for a live, one-question-at-a-time lesson: refused while a test exists
 const LIVE_ONLY = new Set(['q', 'restore', 'undoq', 'spot', 'timer', 'freeze', 'reveal', 'reopen', 'sres', 'mark']);
 
@@ -557,7 +604,7 @@ wss.on('connection', (ws, req) => {
       if (m.t === 'host') {
         const key = typeof m.key === 'string' && m.key.length >= 8 && m.key.length <= 80 ? m.key : '';
         if (!goodCode(code) || !key) return tx(ws, { t: 'err', m: 'Bad code' });
-        if (ws.hostCode && ws.hostCode !== code) return tx(ws, { t: 'err', m: 'This connection already runs another class.' }); // one hosted class per socket
+        if ((ws.hostCode && ws.hostCode !== code) || (room && room !== r)) return tx(ws, { t: 'err', m: 'This connection already runs another class.' }); // one class per socket
         if (!r) {
           if (rooms.size >= MAX_ROOMS) return tx(ws, { t: 'err', m: 'Server busy' });
           r = { key, q: cleanQ(), sk: null, mpts: cleanMpts(), revealed: false, sres: false, simple: false, spot: null, picks: [], hide: true, board: false, frozen: false, fz: null, phist: [], teams: [], roster: [], scores: {}, cap: false, qn: 0, qat: 0, marks: {}, students: new Map(), watchers: new Set(), last: Date.now() };
@@ -569,6 +616,7 @@ wss.on('connection', (ws, req) => {
         if (!r) return tx(ws, { t: 'err', m: 'No class with that code yet' });
         role = 'watch';
       }
+      if (room && room !== r) return tx(ws, { t: 'err', m: 'This connection is already in another class.' }); // else it would keep hearing the first class with host rights
       room = r; ws.isHost = role === 'host'; r.watchers.add(ws);
       tx(ws, stateMsg(r, ws.isHost));
       if (ws.isHost) tests.hello(r, ws);
@@ -599,6 +647,7 @@ wss.on('connection', (ws, req) => {
     }
 
     if (m.t === 'join') {
+      if (role === 'host' || role === 'watch') return tx(ws, { t: 'err', m: 'This connection is already in a class.' });
       const r = rooms.get(cleanCode(m.code));
       if (!r) return tx(ws, { t: 'err', m: 'Class not found. Check the code.', nocls: true });
       // A page that is coming back from a refresh only rejoins on its own while a teacher is still in the class;
@@ -642,6 +691,7 @@ wss.on('connection', (ws, req) => {
       // the student's own copy is the source of truth, so a server restart or dropped connection loses nothing.
       // A freshly loaded page (have=false) with nothing drawn must not wipe the saved drawing; it gets it sent back instead.
       if (Array.isArray(m.objs) && (m.objs.length || m.have) && !r.picks.includes(s.id) && !r.test) s.objs = cleanList(m.objs, dm(s));
+      if (me && me !== s && me.ws === ws) { me.ws = null; if (room && room.students.get(me.id) === me) toWatchers(room, { t: 'live', id: me.id, on: false }); } // one student per connection: the earlier one lets go of its initials
       s.ws = ws; me = s; room = r; role = 'student';
       // `host` tells a page that is rejoining after a refresh whether a teacher is still in this class, so a student
       // whose lesson has ended is sent back to the join steps instead of sitting in a room nobody is running.
@@ -685,12 +735,13 @@ wss.on('connection', (ws, req) => {
       } else if (m.t === 'set') { // add a new object or replace one with the same id
         const o = cleanObj(m.o, dm(me)); if (!o) return;
         const i = me.objs.findIndex(x => x.id === o.id);
+        if (ptsIn(me.objs) - (i >= 0 ? ptsIn([me.objs[i]]) : 0) + ptsIn([o]) > MAX_TOTAL_PTS) return;
         if (i >= 0) me.objs[i] = o; else if (me.objs.length < MAX_OBJS) me.objs.push(o); else return;
         toWatchers(room, { t: 'set', id: me.id, o });
       } else if (m.t === 'pts') { // more points for a pen stroke that is still being drawn
         const o = me.objs.find(x => x.id === m.oid), p = Array.isArray(m.p) ? m.p.slice(0, 200).filter(p => pt(p, dm(me))) : [];
-        if (o && o.k === 'stroke' && p.length && o.pts.length + p.length <= MAX_PTS) { o.pts.push(...p.map(q => [q[0], q[1]])); toWatchers(room, { t: 'pts', id: me.id, oid: o.id, p }); }
-      } else if (m.t === 'del') { me.objs = me.objs.filter(x => x.id !== m.oid); toWatchers(room, { t: 'del', id: me.id, oid: m.oid }); }
+        if (o && o.k === 'stroke' && p.length && o.pts.length + p.length <= MAX_PTS && ptsIn(me.objs) + p.length <= MAX_TOTAL_PTS) { o.pts.push(...p.map(q => [q[0], q[1]])); toWatchers(room, { t: 'pts', id: me.id, oid: o.id, p }); }
+      } else if (m.t === 'del') { if (!Number.isInteger(m.oid) || !me.objs.some(x => x.id === m.oid)) return; me.objs = me.objs.filter(x => x.id !== m.oid); toWatchers(room, { t: 'del', id: me.id, oid: m.oid }); }
       else if (m.t === 'all') { me.objs = cleanList(m.objs, dm(me)); toWatchers(room, { t: 'all', id: me.id, objs: me.objs }); } // undo/redo/reorder
     } else if (role === 'host') {
       if (tests.hostMsg(room, ws, m)) return;
@@ -821,8 +872,8 @@ setInterval(() => {
   wss.clients.forEach(ws => { if (!ws.isAlive) return ws.terminate(); ws.isAlive = false; ws.ping(); });
   rooms.forEach((r, code) => {
     tests.sweep(r);
-    const live = r.watchers.size || [...r.students.values()].some(s => s.ws);
-    if (live) r.last = Date.now();
+    const busy = r.watchers.size || [...r.students.values()].some(live);
+    if (busy) r.last = Date.now();
     else if (Date.now() - r.last > (r.students.size ? ROOM_WITH_STUDENTS_MS : ROOM_EMPTY_MS)) { clearTimeout(r.fz); clearTimeout(r.undoT); clearTimeout(r.tm); clearTimeout(r.tpt); rooms.delete(code); }
   });
 }, SWEEP_MS);

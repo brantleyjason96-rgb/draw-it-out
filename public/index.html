@@ -532,7 +532,8 @@ const ws = connect(onmsg, () => { if (waking) { waking = false; $('#err').textCo
 });
 SS.init(o => ws.send(o));
 TS.init(o => ws.send(o), () => ({ o: objs, s: SS.answer(), p: MP.answer() }));
-function sendJoin() { ws.send({ t: 'join', code: target.code, name: target.name, rid: target.rid, team: target.team, id, tok: id ? sessionStorage['do_tok_' + target.code] || null : null, objs, have: loaded, resume: resuming, bw: target.bw, bh: target.bh }); }
+let rejoinT = 0;
+function sendJoin() { if (!target) return; ws.send({ t: 'join', code: target.code, name: target.name, rid: target.rid, team: target.team, id, tok: id ? sessionStorage['do_tok_' + target.code] || null : null, objs, have: loaded, resume: resuming, bw: target.bw, bh: target.bh }); }
 
 // Join in steps: class code -> (class list loaded?) team -> your initials, or just a nickname when there is no class list.
 const pageSize = () => ({ bw: Math.min(3000, Math.max(300, Math.round(innerWidth - (innerWidth <= 700 ? 0 : 80) - 24))), bh: Math.min(3000, Math.max(300, Math.round(innerHeight - (innerWidth <= 700 ? 300 : 170)))) }); // the page is the size of this screen
@@ -679,7 +680,7 @@ function onmsg(m) {
       // the automatic rejoin after a refresh did not work (class gone, or that sign-in is taken): show the join steps
       // with the code still filled in, rather than leaving the student on a page that will never load.
       if (resuming) { resuming = false; target = null; id = null; jshow('code'); }
-    } else if (m.nocls) setTimeout(sendJoin, 3000); // server restarted: keep retrying until the teacher is back
+    } else if (m.nocls) { clearTimeout(rejoinT); rejoinT = setTimeout(sendJoin, 3000); } // server restarted: keep retrying (one timer) until the teacher is back
   } else if (m.t === 'joined') {
     id = m.id; if (target) { sessionStorage['do_id_' + target.code] = id; if (m.tok) sessionStorage['do_tok_' + target.code] = m.tok; } W = m.bw; H = m.bh; // (a page refreshed mid-join may not have a target yet)
     $('#join').hidden = true; $('#play').hidden = false; document.body.classList.add('playing');
@@ -694,7 +695,7 @@ function onmsg(m) {
   else if (m.t === 'freeze') applyFreeze(!!m.on);
   else if (m.t === 'mode') applySimple(!!m.simple);
   else if (m.t === 'kicked') { // teacher cleared the class
-    sessionStorage.removeItem('do_id_' + target.code); sessionStorage.removeItem('do_tok_' + target.code); sessionStorage.removeItem('do_rid_' + target.code); resuming = false;
+    if (target) { sessionStorage.removeItem('do_id_' + target.code); sessionStorage.removeItem('do_tok_' + target.code); sessionStorage.removeItem('do_rid_' + target.code); } resuming = false;
     target = id = null; loaded = false; LANG.setQ(null); resetDoc([]); SS.newQ(null); MP.newQ(null); TS.joined({}); applyLock(false); applyFreeze(false); setPulse(null, false);
     $('#play').hidden = true; $('#join').hidden = false; document.body.classList.remove('playing'); jshow('code'); $('#err').textContent = m.why === undefined ? 'This class has ended. Your teacher will tell you when to join again.' : m.why;
   } else if (m.t === 'q') { setQ(m.q); resetDoc([]); SS.newQ(m.q); MP.newQ(m.q); setPulse(null, false); } // a new drawing = a new colour to pick
@@ -1049,6 +1050,9 @@ function sync(){
  const ids=objs.map(o=>o.id),prev=[...synced.keys()],isNew=o=>!synced.has(o.id);
  const reorder=ids.filter(i=>synced.has(i)).join()!==prev.filter(i=>ids.includes(i)).join()||objs.some((o,i)=>isNew(o)&&objs.slice(i+1).some(x=>!isNew(x)));
  if(reorder){ws.send({t:'all',objs});synced=new Map(objs.map(o=>[o.id,JSON.stringify(o)]));return}
+ clearTimeout(pendT);pendT=0;pend=[]; // the full object goes below, so points still waiting would be added twice
+ const changes=prev.filter(i=>!ids.includes(i)).length+objs.filter(o=>synced.get(o.id)!==JSON.stringify(o)).length;
+ if(changes>20){ws.send({t:'all',objs});synced=new Map(objs.map(o=>[o.id,JSON.stringify(o)]));return} // a big erase in one message: the server's rate limit would drop some
  prev.forEach(i=>{if(!ids.includes(i)){ws.send({t:'del',oid:i});synced.delete(i)}});
  objs.forEach(o=>{const j=JSON.stringify(o);if(synced.get(o.id)!==j){ws.send({t:'set',o});synced.set(o.id,j)}});
 }

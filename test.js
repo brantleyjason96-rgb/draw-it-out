@@ -1972,5 +1972,40 @@ await test('tests: after a server restart the teacher page starts the same test 
   const ev = await evil.wait('joined'); assert.deepEqual(ev.sort, {}, 'placements are checked against the question'); assert.equal(ev.test.answered.join(), 'false,false,false', 'junk objects are dropped');
 });
 
+await test('security: a socket watching one class cannot become host of another (it would hear the first class\'s answer keys)', async () => {
+  const c = client(); await c.ready;
+  c.send({ t: 'watch', code: CODE }); await c.wait('state'); c.clear();
+  c.send({ t: 'host', code: 'SNEAK1', key: 'x'.repeat(12) }); const e = await c.wait('err');
+  assert.match(e.m, /already/); assert.ok(!c.last('state'), 'no room was made for it');
+  c.clear(); c.send({ t: 'join', code: CODE, name: 'Spy' }); assert.match((await c.wait('err')).m, /already/, 'nor can it also join as a student');
+});
+
+await test('security: one connection is one student, so a single socket cannot hold every set of initials', async () => {
+  const h = client(); await h.ready; h.send({ t: 'host', code: 'ONEEACH', key: 'o'.repeat(12), setup: { teams, roster } }); await h.wait('state');
+  const c = client(); await c.ready;
+  c.send({ t: 'join', code: 'ONEEACH', rid: 'r0002' }); await c.wait('joined'); c.clear();
+  c.send({ t: 'join', code: 'ONEEACH', rid: 'r0003' }); await c.wait('joined');
+  const o = client(); await o.ready; o.send({ t: 'join', code: 'ONEEACH', rid: 'r0002' });
+  await Promise.race([o.wait('joined'), o.wait('err')]); assert.ok(o.last('joined'), 'the first initials were let go');
+  [h, c, o].forEach(x => x.ws.close());
+});
+
+await test('security: a null byte in an address gets a 400, not a hung request', async () => {
+  const r = await fetch('http://localhost:' + PORT + '/index.html%00.js', { signal: AbortSignal.timeout(3000) }); assert.equal(r.status, 400);
+});
+
+await test('move to another computer: ciphertext is kept once, for one pickup, and junk is refused', async () => {
+  const u = p => 'http://localhost:' + PORT + '/api/move/' + p, id = 'a'.repeat(64), id2 = 'b'.repeat(64);
+  assert.equal((await fetch(u('nothex'), { method: 'POST', body: 'x'.repeat(40) })).status, 404, 'only a 64-character hash names a file');
+  assert.equal((await fetch(u(id), { method: 'POST', body: 'tiny' })).status, 400, 'too small to be encrypted');
+  assert.equal((await fetch(u(id), { method: 'POST', body: 'x'.repeat(40), headers: { origin: 'https://evil.example' } })).status, 403, 'another site cannot post');
+  assert.equal((await fetch(u(id), { method: 'POST', body: 'x'.repeat(40) })).status, 201);
+  assert.equal((await fetch(u(id), { method: 'POST', body: 'y'.repeat(40) })).status, 409, 'a code in use is not overwritten');
+  const r = await fetch(u(id)); assert.equal(r.status, 200); assert.equal(await r.text(), 'x'.repeat(40)); assert.equal(r.headers.get('cache-control'), 'no-store');
+  assert.equal((await fetch(u(id))).status, 404, 'a second pickup gets nothing');
+  assert.equal((await fetch(u(id2), { method: 'PUT', body: 'x' })).status, 405);
+  const big = await fetch(u(id2), { method: 'POST', body: Buffer.alloc(13e6) }).then(x => x.status, () => 413); assert.equal(big, 413, 'too big is refused');
+});
+
 console.log(pass + ' passed'); srv.kill();
 

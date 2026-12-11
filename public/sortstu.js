@@ -2,7 +2,7 @@
 // The student's whole answer is one small map { cardId: laneId }; the server keeps it and checks it against the key.
 // Drag a sticky note into a lane, or tap a note and then tap a lane (easier on a trackpad or a small screen).
 const SS = (() => {
-  let q = null, map = {}, done = false, fb = null, sel = null, seed = '', send = () => {};
+  let q = null, map = {}, done = false, fb = null, sel = null, seed = '', send = () => {}, lost = false; // lost: an answer was made while offline, so it goes back up on reconnect
   const active = () => !!q && q.kind === 'sort';
   const $v = () => $('#sortview');
   const laneName = id => (q.sort.lanes.find(l => l.id === id) || {}).name || '';
@@ -111,7 +111,7 @@ const SS = (() => {
   $('#qt').addEventListener('click', () => setTimeout(layout, 0));
 
   return {
-    init(fn) { send = fn; },
+    init(fn) { send = o => { if (fn(o) === false) lost = true; }; },
     active,
     answer: () => map, // this student's placements so far (the test page keeps a copy on the device)
     show,
@@ -120,7 +120,10 @@ const SS = (() => {
     // the teacher's page put the question back after a server restart: show it, keep this student's answer
     restore(nq) { show(nq); },
     // joining or rejoining: the server hands back this student's answer, so a refresh loses nothing
-    joined(m) { seed = m.id; map = m.sort || {}; done = !!m.done; fb = m.fb ? { ok: m.fb.ok, where: m.fb.where } : null; sel = null; show(m.q); },
+    joined(m) {
+      const again = lost && q && m.q && !m.done && JSON.stringify(q.sort) === JSON.stringify(m.q.sort); lost = false; // same question, changed while offline: this page's answer wins
+      if (again) { seed = m.id; done = false; fb = null; sel = null; show(m.q); send({ t: 'sort', p: map }); return; }
+      seed = m.id; map = m.sort || {}; done = !!m.done; fb = m.fb ? { ok: m.fb.ok, where: m.fb.where } : null; sel = null; show(m.q); },
     // returns true when the message was about sorting
     msg(m) {
       if (m.t === 'sorted') { done = !!m.done; if (done) map = m.p || map; render(); return true; }

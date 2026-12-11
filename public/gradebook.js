@@ -222,7 +222,7 @@ function mapRows() {
   const free = roster.filter(e => !e.email), latest = new Map(); let dups = 0;
   imp.data.forEach(r => {
     const em = cleanEmail(r[imp.emailCol]); if (!em) return;
-    const prev = latest.get(em); if (prev) { dups++; if (imp.timeCol >= 0 && String(prev[imp.timeCol]) > String(r[imp.timeCol])) return; }
+    const prev = latest.get(em); if (prev) { dups++; const a = imp.timeCol >= 0 ? Date.parse(prev[imp.timeCol]) : NaN, b = imp.timeCol >= 0 ? Date.parse(r[imp.timeCol]) : NaN; if (a > b) return; } // by real time ("9:05 AM" sorts after "10:01 AM" as text); otherwise the later row in the file
     latest.set(em, r);
   });
   imp.dups = dups; imp.list = [...latest.entries()].map(([em, r]) => {

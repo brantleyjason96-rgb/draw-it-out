@@ -14,7 +14,7 @@ const r2 = v => Math.round(v * 100) / 100;
 const MAX_TQ = 40, MAX_MIN = 180, MAX_EXTRA_MIN = 120;
 
 export function makeTests(d) {
-  const { tx, live, toHosts, cleanQuestion, cleanObj, cleanList, cleanPlace, cleanPl, pieceRight, dm, cstr, isNum, joinedMsg, MAX_OBJS, MAX_PTS, randomUUID } = d;
+  const { tx, live, toHosts, cleanQuestion, cleanObj, cleanList, cleanPlace, cleanPl, pieceRight, dm, cstr, isNum, joinedMsg, MAX_OBJS, MAX_PTS, MAX_TOTAL_PTS, ptsIn, randomUUID } = d;
 
   const kindOf = nq => (nq.kind === 'sort' ? 'sort' : nq.model ? 'pieces' : 'draw');
   const defPts = (kind, nq) => (kind === 'sort' ? nq.sort.cards.length : kind === 'pieces' ? nq.model.pieces.length : 4);
@@ -88,7 +88,7 @@ export function makeTests(d) {
   // the student page then sends that copy back, once, and only while the server holds nothing of theirs.
   const hasAny = (t, s) => t.qs.some((Q, i) => hasAnswer(Q, s.ta && s.ta[i]));
   function sync(r, s, m) {
-    const t = r.test; if (m.id !== t.id || hasAny(t, s) || !m.a || typeof m.a !== 'object') return;
+    const t = r.test; if (m.id !== t.id || t.state !== 'open' || s.tdone || hasAny(t, s) || !m.a || typeof m.a !== 'object') return; // never after the test has ended or this student handed in
     t.qs.forEach((Q, k) => {
       const e = m.a[k]; if (!e || typeof e !== 'object') return;
       const a = ans(s, k); a.objs = cleanList(e.o, dm(s));
@@ -117,10 +117,11 @@ export function makeTests(d) {
     if (m.t === 'set') {
       const o = cleanObj(m.o, dm(s)); if (!o) return true;
       const k = a.objs.findIndex(x => x.id === o.id);
+      if (ptsIn(a.objs) - (k >= 0 ? ptsIn([a.objs[k]]) : 0) + ptsIn([o]) > MAX_TOTAL_PTS) return true;
       if (k >= 0) a.objs[k] = o; else if (a.objs.length < MAX_OBJS) a.objs.push(o); else return true;
     } else if (m.t === 'pts') {
       const o = a.objs.find(x => x.id === m.oid), p = Array.isArray(m.p) ? m.p.slice(0, 200).filter(q => Array.isArray(q) && q.length === 2 && isNum(q[0]) && isNum(q[1])) : [];
-      if (o && o.k === 'stroke' && p.length && o.pts.length + p.length <= MAX_PTS) {
+      if (o && o.k === 'stroke' && p.length && o.pts.length + p.length <= MAX_PTS && ptsIn(a.objs) + p.length <= MAX_TOTAL_PTS) {
         const dd = dm(s), ok = p.filter(q => q[0] >= -50 && q[0] <= dd.w + 50 && q[1] >= -50 && q[1] <= dd.h + 50);
         o.pts.push(...ok.map(q => [q[0], q[1]]));
       }

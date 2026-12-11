@@ -50,6 +50,13 @@ Two kinds of question:
 - Sets with sort questions export, import, back up and share by link like any other. A few ready-made sort questions are in the starter set **Sort It!**
 - Code: `public/sortkit.js` (shared), `sortedit.js` (editor), `sortstu.js` (student), `sortres.js` (class results); server rules are in the "sort questions" section of `server.js`.
 
+## Backup, and moving to another computer or browser
+Everything a teacher owns (sets, class periods, class lists, lesson history, test results) lives in one browser. The bottom of Today has:
+- **Back up now** saves one JSON file. *Questions only* has no names; *Include class lists* has names, lesson history and test results. Keep that file private.
+- **Restore** reads a backup file. It adds what is missing and **updates** anything changed more recently in the file (a set edited later, a class list changed later). Nothing is deleted. Class keys are never in a file.
+- **Move…** sends everything to another computer or browser with a one-time code (`ABCD-EFGH-JKMN`). The browser encrypts it with a key made from the code (PBKDF2 + AES-GCM); the server keeps only the scrambled copy, under a hash of the code, for 15 minutes, and hands it out once. It also carries the key that runs this teacher's class codes, so a class opens on the new computer instead of "in use by another teacher". On the other computer: **Get from another computer**, type the code. Moving back and forth keeps the newer copy of each set and class list.
+- Code: `buildBackup` / `applyBackup` / `sendMove` / `getMove` in `tcommon.js`, `/api/move/` in `server.js`. Limits: 12 MB, 25 waiting moves, 3 per network address, 30 wrong codes per address per 15 minutes.
+
 ## Translations for multilingual learners
 - **You write the translations; the app never calls a translation service.** A question can carry its own words in up to 12 languages (Spanish, Arabic, Haitian Creole, French, Somali, Vietnamese, Chinese, Portuguese, Bengali, Hindi, Urdu, Persian, Pashto, Nepali, Burmese, Swahili, Amharic, Russian, Ukrainian, Korean, Filipino): the question text, each Sort lane and card, and each piece label.
 - **In the question editor**: **Translations** (under the question) → *Add a language*, then type each part under the English. A chip shows how many parts are still blank (*Spanish · 2 blank*, or ✓). Anything left blank stays English for that student. Bold works with Ctrl+B.

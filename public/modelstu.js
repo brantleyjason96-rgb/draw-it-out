@@ -5,7 +5,7 @@
 // Keyboard: Tab to a piece, arrow keys move it (Shift for bigger steps), [ and ] turn it. Mouse and touch: drag it; tap it to pick it,
 // then drag the round handle above it, or press Turn left / Turn right.
 const MP = (() => {
-  let model = null, pl = {}, fb = null, focus = null, sel = null, drag = null, ctx = null, sendT = 0, rev = 0, wasMove = false;
+  let model = null, pl = {}, fb = null, focus = null, sel = null, drag = null, ctx = null, sendT = 0, rev = 0, wasMove = false, lost = false;
   const lo = MA / 2, STEP = 15;
   const live = msg => { const l = $('#mplive'); if (!l) return; l.textContent = ''; setTimeout(() => (l.textContent = msg), 30); };
   const posOf = p => pl[p.id] || { x: p.x, y: p.y };
@@ -17,7 +17,7 @@ const MP = (() => {
   const put = (p, x, y, a) => { const q = clampPos(x, y, p); if (p.turn) q.a = ((Math.round(a == null ? angOf(p) : a) % 360) + 360) % 360; pl[p.id] = q; };
   const redraw = () => { rev++; ctx.bump(); ctx.draw(); };
   function push(now) { // while dragging, about 8 updates a second; the last one always goes out
-    const go = () => { clearTimeout(sendT); sendT = 0; ctx.send({ t: 'place', p: pl }); };
+    const go = () => { clearTimeout(sendT); sendT = 0; if (ctx.send({ t: 'place', p: pl }) === false) lost = true; };
     if (now) go(); else if (!sendT) sendT = setTimeout(go, 120);
   }
   // "Show outlines": a piece let go near an outline slips into it. The check is still against that piece's own spot.
@@ -88,7 +88,10 @@ const MP = (() => {
     ui,
     newQ: nq => set(nq, false, true), // a new question always starts on the Pieces tool
     restore: nq => set(nq, true),
-    joined(m) { set(m.q, false); if (model) { pl = m.pl || {}; fb = m.fb ? { ok: m.fb.ok || {}, where: m.fb.where || {} } : null; } redraw(); ui(); },
+    joined(m) {
+      const again = lost && model && m.q && m.q.model && JSON.stringify(model.pieces.map(p => p.id)) === JSON.stringify(m.q.model.pieces.map(p => p.id)); lost = false;
+      if (again) { set(m.q, true); redraw(); ui(); push(true); return; } // moved while offline: this page's pieces go back up
+      set(m.q, false); if (model) { pl = m.pl || {}; fb = m.fb ? { ok: m.fb.ok || {}, where: m.fb.where || {} } : null; } redraw(); ui(); },
     // the server told this student which of their pieces are right (Reveal, or "right away")
     msg(m) {
       if (!model || m.t !== 'fb') return false;
