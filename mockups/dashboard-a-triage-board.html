@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dashboard mockup A: triage board</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;500;600;700;800&display=swap">
+<style>
+:root{--ink:#17212B;--ink2:#394551;--mut:#5B6772;--line:#E1E6EB;--line2:#CBD3DA;--bg:#F3F5F7;--panel:#fff;--soft:#F8FAFB;--fill:#E8EDF2;--pri:#0B6BCB;--pri-d:#0B5CAD;--pri-l:#F1F7FE;--pri-line:#BBD8F5;--dark:#17212B;
+--good:#0E7C4A;--good-d:#0A5A36;--good-l:#E6F4EC;--good-line:#b9dfca;--bad:#B3261E;--bad-d:#8C1D18;--bad-l:#FBE4E1;--bad-line:#E3B1AD;--warn:#8F5500;--warn-d:#5E4300;--warn-l:#FFF4DC;--warn-line:#F0D79A;--warn-fill:#D99A12;
+--disp:'Bricolage Grotesque','Figtree',system-ui,sans-serif;--body:'Figtree',system-ui,-apple-system,'Segoe UI',sans-serif;color-scheme:light}
+*{box-sizing:border-box}html,body{margin:0}body{font:16px/1.4 var(--body);color:var(--ink);background:var(--bg)}
+button,select{font:inherit;color:inherit}button{cursor:pointer}[hidden]{display:none!important}
+h1,h2,h3,h4{font-family:var(--disp);margin:0;line-height:1.15}p{margin:0}.mut{color:var(--mut)}
+:focus-visible{outline:3px solid #7DB8F5;outline-offset:2px}
+.tb{height:68px;background:var(--dark);color:#fff;display:flex;align-items:center;gap:26px;padding:0 24px}
+.logo{font-family:var(--disp);font-weight:800;font-size:20px}.tb a{color:#cfd8e1;text-decoration:none;font-weight:600;padding:22px 0}.tb a.on{color:#fff;box-shadow:inset 0 -3px 0 #2F8BEA}
+.wrap{max-width:1240px;margin:0 auto;padding:22px 24px 60px;display:flex;flex-direction:column;gap:22px}
+.bar{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end}.ctl{display:flex;flex-direction:column;gap:4px}.ctl .l{font-weight:800;font-size:14px}
+select{min-height:44px;border:1px solid var(--line2);border-radius:10px;padding:0 12px;background:#fff}
+.seg{display:flex;border:1px solid var(--line2);border-radius:10px;overflow:hidden;background:#fff}.seg button{min-height:44px;padding:0 16px;border:0;background:#fff;font-weight:600;white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--pri-l);color:var(--pri-d);font-weight:800;box-shadow:inset 0 0 0 2px var(--pri)}
+.b{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line2);background:#fff;font-weight:600;white-space:nowrap}
+.b.pri{background:var(--pri);border-color:var(--pri);color:#fff;font-weight:700}
+.sp{flex:1}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px}
+.sec{display:flex;flex-direction:column;gap:10px}.sec>h2{font-size:24px}.sec>p{color:var(--mut)}
+.band{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:99px;font-weight:700;font-size:14px;border:1px solid}
+.not{background:var(--bad-l);color:var(--bad-d);border-color:var(--bad-line)}.get{background:var(--warn-l);color:var(--warn-d);border-color:var(--warn-line)}.sec2{background:var(--good-l);color:var(--good-d);border-color:var(--good-line)}
+.chip{display:inline-flex;gap:6px;align-items:center;padding:3px 10px;border-radius:99px;font-size:14px;border:1px solid var(--bad-line);background:var(--bad-l);color:var(--bad-d)}.chip b{font-weight:800}
+.chip.g{border-color:var(--warn-line);background:var(--warn-l);color:var(--warn-d)}.chip.ok{border-color:var(--good-line);background:var(--good-l);color:var(--good-d)}
+.dot{width:12px;height:12px;border-radius:50%;display:inline-block;flex:none}.dot.r{background:#C62828}.dot.y{background:var(--warn-fill)}.dot.g{background:#2E9E62}
+.pill{font-size:13px;font-weight:700;color:var(--mut)}
+.note{font-size:14px;color:var(--ink2);background:#fff;border:1px solid var(--line);border-left:4px solid var(--pri-line);border-radius:10px;padding:10px 14px}
+.mock{font-size:13px;color:var(--mut);padding:8px 14px;background:#fffbe6;border-bottom:1px solid #f0e2a0;text-align:center}
+.legend{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;font-size:14px}
+.tag{font-size:13px;font-weight:700;color:var(--pri-d);background:var(--pri-l);border:1px solid var(--pri-line);border-radius:99px;padding:1px 9px}
+@media(max-width:760px){.wrap{padding:16px 14px 50px}.tb a:not(.on){display:none}}
+</style></head><body>
+<div class="mock">Mockup, not the live app. A. Triage board: everyone sorted into reteach, close, and solid, with a ready group per skill. Fake class, fake names. Use the switch at the top to flip between the live view and the test view.</div>
+<div class="tb"><span class="logo">Draw It Out</span><a href="#">Classes</a><a class="on" href="#">Dashboard</a><a href="#">Question sets</a><a href="#">Teams</a><a href="#">Gradebook</a></div>
+<div class="wrap">
+<div><h1 style="font-size:30px">Dashboard</h1><p class="mut">A. Triage board: everyone sorted into reteach, close, and solid, with a ready group per skill.</p></div>
+<div class="bar"><div class="ctl"><label class="l" for="cls">Class</label><select id="cls"><option>3rd hour Earth Science</option><option>5th hour Earth Science</option></select></div>
+<div class="ctl"><span class="l">Show</span><div class="seg" id="mode" role="group" aria-label="Live or test"></div></div>
+<div class="ctl"><span class="l">Date range</span><div class="seg" role="group" aria-label="Date range"><button type="button" aria-pressed="false">This week</button><button type="button" aria-pressed="true">Last 30 days</button><button type="button" aria-pressed="false">All</button></div></div>
+<span class="sp"></span><button class="b" type="button">Save as CSV</button><button class="b" type="button">Copy summary</button></div>
+
+<style>
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:start}
+.col{background:#EEF2F6;border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.col>header{display:flex;align-items:center;justify-content:space-between;gap:8px}.col>header h3{font-size:18px}
+.col>header .n{font-family:var(--disp);font-weight:800;font-size:26px}
+.col.a{border-top:5px solid var(--bad)}.col.b2{border-top:5px solid var(--warn-fill)}.col.c{border-top:5px solid var(--good)}
+.grp{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.grp h4{font-size:16px;display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.grp .who{display:flex;flex-wrap:wrap;gap:6px}
+.who span{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;background:var(--soft);border:1px solid var(--line2);font-weight:600;font-size:15px}
+.who span em{font-style:normal;color:var(--bad-d);font-weight:800}
+.act{font-size:14px;color:var(--ink2);padding:8px 10px;background:var(--pri-l);border:1px solid var(--pri-line);border-radius:8px}
+.stu{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.stu b{display:block}.stu small{color:var(--mut)}
+.pulse{display:flex;height:22px;border-radius:8px;overflow:hidden;gap:2px}.pulse span{display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:800}
+.pulse .r{background:var(--bad-l);color:var(--bad-d)}.pulse .y{background:var(--warn-l);color:var(--warn-d)}.pulse .g{background:var(--good-l);color:var(--good-d)}
+.hero{display:grid;grid-template-columns:1.3fr 1fr;gap:14px}
+@media(max-width:900px){.cols,.hero{grid-template-columns:1fr}}
+</style>
+
+<div id="hero" class="hero"></div>
+<div id="board" class="cols" aria-live="polite"></div>
+<div id="foot" class="note"></div>
+
+</div>
+<script>
+// One fake 3rd-hour class, used by all three mockups. live = average of live questions on that skill, test = Unit 3 Test, per skill.
+const SK = ['Plate tectonics','Weathering','Seasons','Rock cycle'];
+const ST = [ // name, live[4], test[4], red picks, confidence note, last-5 live scores (for a sparkline)
+ ['Bryce T.',  [33, 42, 0, 83],  [38, 25, 0, 88],  4, '',            [60,45,33,20,0]],
+ ['Maya D.',   [10, 67, 75, 67], [13, 13, 25, 75], 1, 'green-low',   [40,30,10,10,8]],
+ ['Wen X.',    [17, 92, 100, 83],[0, 88, 100, 90], 3, 'red-high',    [10,17,40,80,92]],
+ ['Jamal B.',  [50, 50, 13, 58], [38, 25, 38, 63], 2, '',            [60,55,50,40,13]],
+ ['Uma Y.',    [61, 50, 0, 58],  [25, 25, 25, 50], 2, '',            [70,61,50,20,0]],
+ ['Sam J.',    [72, 42, 75, 83], [63, 38, 88, 88], 2, 'green-low',   [80,70,60,50,42]],
+ ['Pedro G.',  [83, 58, 58, 33], [75, 63, 63, 25], 2, '',            [70,60,50,40,33]],
+ ['Grace L.',  [61, 58, 17, 58], [75, 50, 50, 63], 2, '',            [60,58,50,40,17]],
+ ['Liam O.',   [78, 75, 75, 83], [88, 75, 75, 88], 2, 'red-high',    [70,72,75,78,80]],
+ ['Faisal A.', [67, 67, 75, 75], [null,null,null,null], 2, 'red-high',[60,65,67,70,75]],
+ ['Carmen R.', [83, 75, 83, 75], [63, 88, 88, 88], 0, '',            [80,82,83,83,85]],
+ ['Dmitri P.', [75, 83, 75, 17], [88, 88, 75, 38], 0, '',            [80,75,60,30,17]],
+ ['Elena S.',  [92, 75, 83, 92], [88, 63, 75, 88], 0, '',            [85,88,90,92,92]],
+ ['Amira K.',  [100,92, 83, 92], [88, 88, 100,100],0, '',            [90,92,95,100,100]],
+ ['Hector M.', [75, 75, 83, 83], [63, 75, 75, 88], 2, 'red-high',    [70,75,78,80,83]],
+ ['Isla W.',   [83, 75, 92, 100],[75, 50, 88, 100],0, '',            [80,82,85,90,92]],
+];
+const bandOf = v => v == null ? 'na' : v < 50 ? 'not' : v < 80 ? 'get' : 'sec2';
+const bandWord = { not:'Not yet', get:'Getting there', sec2:'Secure' };
+const avg = a => { const v = a.filter(x => x != null); return v.length ? Math.round(v.reduce((x,y)=>x+y,0)/v.length) : null; };
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+function spark(vals, w = 84, h = 26) { const x = i => 3 + i*(w-6)/(vals.length-1), y = v => h-3-v*(h-6)/100, last = vals[vals.length-1];
+  const col = last < 50 ? '#B3261E' : last < 80 ? '#D99A12' : '#0E7C4A';
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="Last five scores: ${vals.join(', ')}"><polyline fill="none" stroke="#394551" stroke-width="2" stroke-linejoin="round" points="${vals.map((v,i)=>x(i)+','+y(v)).join(' ')}"/><circle cx="${x(vals.length-1)}" cy="${y(last)}" r="3.6" fill="${col}"/></svg>`; }
+const total = s => avg(s[2]);          // a student's test average
+const liveAvg = s => avg(s[1]);
+function modeSwitch(cb, labels = ['Live questions','Unit 3 Test']) { const seg = $('#mode'); seg.innerHTML = labels.map((l,i)=>`<button type="button" aria-pressed="${i===0}" data-m="${i}">${l}</button>`).join('');
+  seg.onclick = e => { const b = e.target.closest('button'); if (!b) return; [...seg.children].forEach(x => x.setAttribute('aria-pressed', x === b)); cb(+b.dataset.m); }; cb(0); }
+
+
+function groupsFor(mode) { // students under 50 on a skill, grouped by skill, most students first
+  const idx = mode === 0 ? 1 : 2, g = SK.map((s,i) => ({ s, who: ST.filter(x => x[idx][i] != null && x[idx][i] < 50).map(x => [x[0], x[idx][i]]) })).filter(x => x.who.length).sort((a,b) => b.who.length - a.who.length);
+  return g; }
+function render(mode) {
+  const idx = mode === 0 ? 1 : 2, ok = ST.filter(s => s[idx][0] != null);
+  const need = ok.filter(s => s[idx].some(v => v < 50)), eye = ok.filter(s => !s[idx].some(v => v < 50) && s[idx].some(v => v < 70)), good = ok.filter(s => !need.includes(s) && !eye.includes(s));
+  $('#hero').innerHTML = mode === 0
+   ? `<div class="card"><span class="pill">TODAY · 3RD HOUR · LIVE</span><h2 style="margin:4px 0 8px">“Why do the seasons change?”</h2>
+      <div class="pulse" role="img" aria-label="Confidence: 6 red, 7 amber, 9 green"><span class="r" style="flex:6">6 red</span><span class="y" style="flex:7">7 amber</span><span class="g" style="flex:9">9 green</span></div>
+      <p class="mut" style="margin-top:8px">22 of 24 answered · class average on the sort <b style="color:var(--warn-d)">63%</b>. Two students said green but placed most cards wrong.</p></div>
+     <div class="card"><span class="pill">LAST 30 DAYS</span><h2 style="margin:4px 0">${need.length} students need a group</h2><p class="mut">Under 50% on at least one skill. Biggest group: <b>${groupsFor(0)[0].s}</b>, ${groupsFor(0)[0].who.length} students.</p></div>`
+   : `<div class="card"><span class="pill">UNIT 3 TEST · DEC 10 · CLOSED</span><h2 style="margin:4px 0 8px">Class average 63%</h2>
+      <div class="pulse" role="img" aria-label="${need.length} need reteach, ${eye.length} close, ${good.length} solid"><span class="r" style="flex:${need.length}">${need.length} reteach</span><span class="y" style="flex:${eye.length}">${eye.length} close</span><span class="g" style="flex:${good.length}">${good.length} solid</span></div>
+      <p class="mut" style="margin-top:8px">${ok.length} of 24 handed in. <b>Faisal A.</b> did not hand in and is not counted as a zero.</p></div>
+     <div class="card"><span class="pill">WEAKEST ON THE TEST</span><h2 style="margin:4px 0">${groupsFor(1)[0].s}</h2><p class="mut">${groupsFor(1)[0].who.length} of ${ok.length} students under 50%. It was 3 questions, 12 points.</p></div>`;
+  const grp = groupsFor(mode).map(g => `<div class="grp"><h4><span>${g.s}</span><span class="pill">${g.who.length} students</span></h4><div class="who">${g.who.map(w => `<span>${esc(w[0])} <em>${w[1]}%</em></span>`).join('')}</div>
+     <div class="act">${mode === 0 ? 'Pull a 10-minute table group. Sort cards again, then re-ask.' : 'Reteach before the unit moves on. Offer a short retake on this skill only.'}</div></div>`).join('');
+  const stuCard = (s, tone) => `<div class="stu"><div><b>${esc(s[0])}</b><small>${SK.map((k,i)=> s[idx][i] != null && s[idx][i] < (tone==='eye'?70:50) ? k+' '+s[idx][i]+'%' : '').filter(Boolean).join(' · ') || (mode===0?'Steady across skills':'Solid on every skill')}</small></div>${mode===0?spark(s[5]):`<span class="band ${bandOf(avg(s[idx]))}">${avg(s[idx])}%</span>`}</div>`;
+  $('#board').innerHTML = `<section class="col a"><header><h3>${mode===0?'Pull a group now':'Reteach'}</h3><span class="n">${need.length}</span></header>${grp}</section>
+   <section class="col b2"><header><h3>${mode===0?'Keep an eye on':'Close, but not secure'}</h3><span class="n">${eye.length}</span></header>${eye.map(s=>stuCard(s,'eye')).join('')}</section>
+   <section class="col c"><header><h3>${mode===0?'On track':'Solid'}</h3><span class="n">${good.length}</span></header>${good.map(s=>stuCard(s,'ok')).join('')}</section>`;
+  $('#foot').textContent = mode === 0 ? 'Live view: today’s question first, then the last 30 days of live questions. Red lines show the trend over the last five scores.' : 'Test view: only students who handed in. A question you have not scored yet is left out, never counted as zero.';
+}
+modeSwitch(render);
+</script></body></html>

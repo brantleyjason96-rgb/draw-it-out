@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dashboard mockup C: next-class plan</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;500;600;700;800&display=swap">
+<style>
+:root{--ink:#17212B;--ink2:#394551;--mut:#5B6772;--line:#E1E6EB;--line2:#CBD3DA;--bg:#F3F5F7;--panel:#fff;--soft:#F8FAFB;--fill:#E8EDF2;--pri:#0B6BCB;--pri-d:#0B5CAD;--pri-l:#F1F7FE;--pri-line:#BBD8F5;--dark:#17212B;
+--good:#0E7C4A;--good-d:#0A5A36;--good-l:#E6F4EC;--good-line:#b9dfca;--bad:#B3261E;--bad-d:#8C1D18;--bad-l:#FBE4E1;--bad-line:#E3B1AD;--warn:#8F5500;--warn-d:#5E4300;--warn-l:#FFF4DC;--warn-line:#F0D79A;--warn-fill:#D99A12;
+--disp:'Bricolage Grotesque','Figtree',system-ui,sans-serif;--body:'Figtree',system-ui,-apple-system,'Segoe UI',sans-serif;color-scheme:light}
+*{box-sizing:border-box}html,body{margin:0}body{font:16px/1.4 var(--body);color:var(--ink);background:var(--bg)}
+button,select{font:inherit;color:inherit}button{cursor:pointer}[hidden]{display:none!important}
+h1,h2,h3,h4{font-family:var(--disp);margin:0;line-height:1.15}p{margin:0}.mut{color:var(--mut)}
+:focus-visible{outline:3px solid #7DB8F5;outline-offset:2px}
+.tb{height:68px;background:var(--dark);color:#fff;display:flex;align-items:center;gap:26px;padding:0 24px}
+.logo{font-family:var(--disp);font-weight:800;font-size:20px}.tb a{color:#cfd8e1;text-decoration:none;font-weight:600;padding:22px 0}.tb a.on{color:#fff;box-shadow:inset 0 -3px 0 #2F8BEA}
+.wrap{max-width:1240px;margin:0 auto;padding:22px 24px 60px;display:flex;flex-direction:column;gap:22px}
+.bar{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end}.ctl{display:flex;flex-direction:column;gap:4px}.ctl .l{font-weight:800;font-size:14px}
+select{min-height:44px;border:1px solid var(--line2);border-radius:10px;padding:0 12px;background:#fff}
+.seg{display:flex;border:1px solid var(--line2);border-radius:10px;overflow:hidden;background:#fff}.seg button{min-height:44px;padding:0 16px;border:0;background:#fff;font-weight:600;white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--pri-l);color:var(--pri-d);font-weight:800;box-shadow:inset 0 0 0 2px var(--pri)}
+.b{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line2);background:#fff;font-weight:600;white-space:nowrap}
+.b.pri{background:var(--pri);border-color:var(--pri);color:#fff;font-weight:700}
+.sp{flex:1}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px}
+.sec{display:flex;flex-direction:column;gap:10px}.sec>h2{font-size:24px}.sec>p{color:var(--mut)}
+.band{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:99px;font-weight:700;font-size:14px;border:1px solid}
+.not{background:var(--bad-l);color:var(--bad-d);border-color:var(--bad-line)}.get{background:var(--warn-l);color:var(--warn-d);border-color:var(--warn-line)}.sec2{background:var(--good-l);color:var(--good-d);border-color:var(--good-line)}
+.chip{display:inline-flex;gap:6px;align-items:center;padding:3px 10px;border-radius:99px;font-size:14px;border:1px solid var(--bad-line);background:var(--bad-l);color:var(--bad-d)}.chip b{font-weight:800}
+.chip.g{border-color:var(--warn-line);background:var(--warn-l);color:var(--warn-d)}.chip.ok{border-color:var(--good-line);background:var(--good-l);color:var(--good-d)}
+.dot{width:12px;height:12px;border-radius:50%;display:inline-block;flex:none}.dot.r{background:#C62828}.dot.y{background:var(--warn-fill)}.dot.g{background:#2E9E62}
+.pill{font-size:13px;font-weight:700;color:var(--mut)}
+.note{font-size:14px;color:var(--ink2);background:#fff;border:1px solid var(--line);border-left:4px solid var(--pri-line);border-radius:10px;padding:10px 14px}
+.mock{font-size:13px;color:var(--mut);padding:8px 14px;background:#fffbe6;border-bottom:1px solid #f0e2a0;text-align:center}
+.legend{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;font-size:14px}
+.tag{font-size:13px;font-weight:700;color:var(--pri-d);background:var(--pri-l);border:1px solid var(--pri-line);border-radius:99px;padding:1px 9px}
+@media(max-width:760px){.wrap{padding:16px 14px 50px}.tb a:not(.on){display:none}}
+</style></head><body>
+<div class="mock">Mockup, not the live app. C. Next-class plan: what to do on Monday, and whether the test matched what you saw in class. Fake class, fake names. Use the switch at the top to flip between the live view and the test view.</div>
+<div class="tb"><span class="logo">Draw It Out</span><a href="#">Classes</a><a class="on" href="#">Dashboard</a><a href="#">Question sets</a><a href="#">Teams</a><a href="#">Gradebook</a></div>
+<div class="wrap">
+<div><h1 style="font-size:30px">Dashboard</h1><p class="mut">C. Next-class plan: what to do on Monday, and whether the test matched what you saw in class.</p></div>
+<div class="bar"><div class="ctl"><label class="l" for="cls">Class</label><select id="cls"><option>3rd hour Earth Science</option><option>5th hour Earth Science</option></select></div>
+<div class="ctl"><span class="l">Show</span><div class="seg" id="mode" role="group" aria-label="Live or test"></div></div>
+<div class="ctl"><span class="l">Date range</span><div class="seg" role="group" aria-label="Date range"><button type="button" aria-pressed="false">This week</button><button type="button" aria-pressed="true">Last 30 days</button><button type="button" aria-pressed="false">All</button></div></div>
+<span class="sp"></span><button class="b" type="button">Save as CSV</button><button class="b" type="button">Copy summary</button></div>
+
+<style>
+.acts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}@media(max-width:900px){.acts{grid-template-columns:1fr}}
+.ac{background:#fff;border:1px solid var(--line);border-top:5px solid var(--pri);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px}.ac.r{border-top-color:var(--bad)}.ac.y{border-top-color:var(--warn-fill)}.ac.g{border-top-color:var(--good)}
+.ac h3{font-size:19px}.ac .num{font-family:var(--disp);font-size:34px;font-weight:800;line-height:1}
+.who{display:flex;flex-wrap:wrap;gap:6px}.who span{padding:3px 10px;border-radius:99px;background:var(--soft);border:1px solid var(--line2);font-weight:600;font-size:15px}
+.skills{display:flex;flex-direction:column;gap:10px}
+.sk{display:grid;grid-template-columns:200px 1fr 170px;gap:16px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px}@media(max-width:900px){.sk{grid-template-columns:1fr}}
+.sk h3{font-size:18px}
+.dumb{position:relative;height:46px}.dumb .axis{position:absolute;left:0;right:0;top:22px;height:4px;background:var(--fill);border-radius:99px}
+.dumb .zone{position:absolute;top:22px;height:4px}.dumb .link{position:absolute;top:21px;height:6px;border-radius:99px;background:var(--line2)}
+.dumb .pt{position:absolute;top:10px;width:28px;height:28px;margin-left:-14px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;border:3px solid #fff;box-shadow:0 0 0 2px var(--ink2)}
+.dumb .pt.before{background:#fff;color:var(--ink2)}.dumb .pt.after.up{background:var(--good);color:#fff;box-shadow:0 0 0 2px var(--good)}.dumb .pt.after.down{background:var(--bad);color:#fff;box-shadow:0 0 0 2px var(--bad)}.dumb .pt.after.flat{background:var(--ink2);color:#fff}
+.ticks{display:flex;justify-content:space-between;font-size:12px;color:var(--mut)}
+.delta{font-weight:800;font-size:15px}.delta.up{color:var(--good-d)}.delta.down{color:var(--bad-d)}
+.talk{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
+.mv{display:flex;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:#fff;align-items:center}
+</style>
+<div id="main" class="sec" aria-live="polite"></div>
+</div>
+<script>
+// One fake 3rd-hour class, used by all three mockups. live = average of live questions on that skill, test = Unit 3 Test, per skill.
+const SK = ['Plate tectonics','Weathering','Seasons','Rock cycle'];
+const ST = [ // name, live[4], test[4], red picks, confidence note, last-5 live scores (for a sparkline)
+ ['Bryce T.',  [33, 42, 0, 83],  [38, 25, 0, 88],  4, '',            [60,45,33,20,0]],
+ ['Maya D.',   [10, 67, 75, 67], [13, 13, 25, 75], 1, 'green-low',   [40,30,10,10,8]],
+ ['Wen X.',    [17, 92, 100, 83],[0, 88, 100, 90], 3, 'red-high',    [10,17,40,80,92]],
+ ['Jamal B.',  [50, 50, 13, 58], [38, 25, 38, 63], 2, '',            [60,55,50,40,13]],
+ ['Uma Y.',    [61, 50, 0, 58],  [25, 25, 25, 50], 2, '',            [70,61,50,20,0]],
+ ['Sam J.',    [72, 42, 75, 83], [63, 38, 88, 88], 2, 'green-low',   [80,70,60,50,42]],
+ ['Pedro G.',  [83, 58, 58, 33], [75, 63, 63, 25], 2, '',            [70,60,50,40,33]],
+ ['Grace L.',  [61, 58, 17, 58], [75, 50, 50, 63], 2, '',            [60,58,50,40,17]],
+ ['Liam O.',   [78, 75, 75, 83], [88, 75, 75, 88], 2, 'red-high',    [70,72,75,78,80]],
+ ['Faisal A.', [67, 67, 75, 75], [null,null,null,null], 2, 'red-high',[60,65,67,70,75]],
+ ['Carmen R.', [83, 75, 83, 75], [63, 88, 88, 88], 0, '',            [80,82,83,83,85]],
+ ['Dmitri P.', [75, 83, 75, 17], [88, 88, 75, 38], 0, '',            [80,75,60,30,17]],
+ ['Elena S.',  [92, 75, 83, 92], [88, 63, 75, 88], 0, '',            [85,88,90,92,92]],
+ ['Amira K.',  [100,92, 83, 92], [88, 88, 100,100],0, '',            [90,92,95,100,100]],
+ ['Hector M.', [75, 75, 83, 83], [63, 75, 75, 88], 2, 'red-high',    [70,75,78,80,83]],
+ ['Isla W.',   [83, 75, 92, 100],[75, 50, 88, 100],0, '',            [80,82,85,90,92]],
+];
+const bandOf = v => v == null ? 'na' : v < 50 ? 'not' : v < 80 ? 'get' : 'sec2';
+const bandWord = { not:'Not yet', get:'Getting there', sec2:'Secure' };
+const avg = a => { const v = a.filter(x => x != null); return v.length ? Math.round(v.reduce((x,y)=>x+y,0)/v.length) : null; };
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+function spark(vals, w = 84, h = 26) { const x = i => 3 + i*(w-6)/(vals.length-1), y = v => h-3-v*(h-6)/100, last = vals[vals.length-1];
+  const col = last < 50 ? '#B3261E' : last < 80 ? '#D99A12' : '#0E7C4A';
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="Last five scores: ${vals.join(', ')}"><polyline fill="none" stroke="#394551" stroke-width="2" stroke-linejoin="round" points="${vals.map((v,i)=>x(i)+','+y(v)).join(' ')}"/><circle cx="${x(vals.length-1)}" cy="${y(last)}" r="3.6" fill="${col}"/></svg>`; }
+const total = s => avg(s[2]);          // a student's test average
+const liveAvg = s => avg(s[1]);
+function modeSwitch(cb, labels = ['Live questions','Unit 3 Test']) { const seg = $('#mode'); seg.innerHTML = labels.map((l,i)=>`<button type="button" aria-pressed="${i===0}" data-m="${i}">${l}</button>`).join('');
+  seg.onclick = e => { const b = e.target.closest('button'); if (!b) return; [...seg.children].forEach(x => x.setAttribute('aria-pressed', x === b)); cb(+b.dataset.m); }; cb(0); }
+
+
+const who = a => a.map(n => `<span>${esc(n)}</span>`).join('');
+function live() {
+  const ns = i => ST.filter(s => s[1][i] < 50).map(s => s[0]);
+  const gl = ST.filter(s => s[4] === 'green-low').map(s => s[0]), rh = ST.filter(s => s[4] === 'red-high').map(s => s[0]);
+  const risers = ST.filter(s => s[5][4] - s[5][0] >= 40).map(s => s[0] + ' ' + s[5][0] + '→' + s[5][4] + '%');
+  $('#main').innerHTML = `<h2>Plan for the next class</h2><p class="mut">Three things worth doing, worked out from the last 30 days of live questions.</p>
+   <div class="acts"><div class="ac r"><span class="pill">RETEACH · 10 MIN TABLE</span><span class="num">${ns(0).length}</span><h3>Plate tectonics</h3><div class="who">${who(ns(0))}</div><p class="mut">Most often missed: Subduction, Transform faults.</p><button class="b pri" type="button">Copy group list</button></div>
+    <div class="ac y"><span class="pill">QUIET CONVERSATION</span><span class="num">${gl.length + rh.length}</span><h3>Confidence doesn’t match</h3><p><b>Said green, scored low:</b></p><div class="who">${who(gl)}</div><p><b>Said red, scored high:</b></p><div class="who">${who(rh)}</div></div>
+    <div class="ac g"><span class="pill">WORTH NOTICING</span><span class="num">${risers.length}</span><h3>Big gains</h3><div class="who">${who(risers)}</div><p class="mut">The newest score is 40+ points above the first of the last five.</p></div></div>
+   <h2 style="margin-top:8px">Skills at a glance</h2><div class="skills">${SK.map((k,i)=>{ const v = ST.map(s=>s[1][i]), a = avg(v), n = v.filter(x=>x<50).length, g = v.filter(x=>x>=50&&x<80).length, c = v.filter(x=>x>=80).length;
+     return `<div class="sk"><div><h3>${k}</h3><span class="mut">class average ${a}%</span></div><div class="pulse" style="display:flex;height:30px;border-radius:8px;overflow:hidden;gap:2px" role="img" aria-label="${n} Not yet, ${g} Getting there, ${c} Secure"><span class="not" style="flex:${n};display:flex;align-items:center;justify-content:center;font-weight:800">${n}</span><span class="get" style="flex:${g};display:flex;align-items:center;justify-content:center;font-weight:800">${g}</span><span class="sec2" style="flex:${c};display:flex;align-items:center;justify-content:center;font-weight:800">${c}</span></div><span class="pill">${n} Not yet · ${g} Getting there · ${c} Secure</span></div>`; }).join('')}</div>`;
+}
+function test() {
+  const ok = ST.filter(s => s[2][0] != null);
+  $('#main').innerHTML = `<h2>Did the test match what you saw in class?</h2><p class="mut">For each skill: the class average on live questions (open dot) and on the Unit 3 Test (filled dot). Green is up, red is down by 10 or more points.</p>
+   <div class="skills">${SK.map((k,i)=>{ const a = avg(ok.map(s=>s[1][i])), b = avg(ok.map(s=>s[2][i])), d = b - a, dir = d >= 10 ? 'up' : d <= -10 ? 'down' : 'flat'; const lo = Math.min(a,b), hi = Math.max(a,b);
+     return `<div class="sk"><div><h3>${k}</h3><span class="delta ${dir}">${d>0?'+':''}${d} points</span> <span class="mut">${dir==='down'?'weaker on the test':dir==='up'?'stronger on the test':'about the same'}</span></div>
+      <div><div class="dumb" role="img" aria-label="${k}: live ${a} percent, test ${b} percent"><div class="axis"></div><div class="link" style="left:${lo}%;width:${hi-lo}%"></div><div class="pt before" style="left:${a}%">${a}</div><div class="pt after ${dir}" style="left:${b}%">${b}</div></div><div class="ticks"><span>0</span><span>50</span><span>100</span></div></div>
+      <div class="who" style="display:flex;flex-wrap:wrap;gap:6px">${ok.filter(s=>s[2][i]<50).slice(0,4).map(s=>`<span class="chip">${esc(s[0].split(' ')[0])} <b>${s[2][i]}%</b></span>`).join('')}</div></div>`; }).join('')}</div>
+   <h2 style="margin-top:8px">Who moved</h2><div class="talk"><div class="card"><h3 style="margin-bottom:8px">Dropped on the test</h3><div class="lst" style="display:flex;flex-direction:column;gap:6px">${ok.map(s=>({n:s[0],d:total(s)-liveAvg(s)})).sort((a,b)=>a.d-b.d).slice(0,4).map(x=>`<div class="mv"><b>${esc(x.n)}</b><span class="delta down">${x.d} points</span></div>`).join('')}</div></div>
+    <div class="card"><h3 style="margin-bottom:8px">Rose on the test</h3><div style="display:flex;flex-direction:column;gap:6px">${ok.map(s=>({n:s[0],d:total(s)-liveAvg(s)})).sort((a,b)=>b.d-a.d).slice(0,4).map(x=>`<div class="mv"><b>${esc(x.n)}</b><span class="delta up">+${x.d} points</span></div>`).join('')}</div></div></div>`;
+}
+modeSwitch(m => m === 0 ? live() : test());
+</script></body></html>
