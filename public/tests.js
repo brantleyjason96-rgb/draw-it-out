@@ -84,7 +84,8 @@ const saved = () => { try { return JSON.parse(store[DEF] || 'null'); } catch { r
 const saveDef = o => { try { store[DEF] = JSON.stringify({ ...(saved() || {}), ...o }); } catch { try { store.removeItem(DEF); } catch {} } };
 function restoreTest() {
   const d = saved(); if (!d || !d.id || !Array.isArray(d.qs)) return false;
-  if (d.minutes && Date.now() > d.at + d.minutes * 60e3 + 3 * 3600e3) { store.removeItem(DEF); return false; } // long over: not worth bringing back
+  // long over, not worth bringing back: 3 hours after a timed test ends, or 12 hours after an untimed one started (it never expires by itself)
+  if (!Number.isFinite(d.at) || Date.now() > d.at + (d.minutes ? d.minutes * 60e3 + 3 * 3600e3 : 12 * 3600e3)) { store.removeItem(DEF); return false; }
   const left = d.minutes ? Math.max(1000, d.at + d.minutes * 60e3 - Date.now()) : undefined;
   ws.send({ t: 'tstart', id: d.id, title: d.title, qs: d.qs, minutes: d.minutes, showScores: d.showScores, at: d.at, left });
   if (d.ended) ws.send({ t: 'tend' }); if (d.released) ws.send({ t: 'trelease', on: true });
@@ -351,7 +352,7 @@ function testCsv(r) {
 }
 function downloadResults(r) {
   const slug = r.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'test';
-  h('a', { href: URL.createObjectURL(new Blob([testCsv(r)], { type: 'text/csv' })), download: 'draw-it-out-' + slug + '-' + r.code + '-' + new Date(r.at).toISOString().slice(0, 10) + '.csv' }).click();
+  saveFile(new Blob([testCsv(r)], { type: 'text/csv' }), 'draw-it-out-' + slug + '-' + r.code + '-' + new Date(r.at).toISOString().slice(0, 10) + '.csv');
 }
 
 // ---- past tests (saved in this browser) ----

@@ -40,7 +40,7 @@ const ME = (() => {
   // ---- your own pictures: shrunk to fit the question (at most IMG_MAX bytes), with the white around them made see-through ----
   async function bitmapOf(file) {
     if (window.createImageBitmap) { try { return await createImageBitmap(file); } catch {} }
-    return new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = URL.createObjectURL(file); });
+    return new Promise((ok, no) => { const i = new Image(); const u = URL.createObjectURL(file); i.onload = () => { URL.revokeObjectURL(u); ok(i); }; i.onerror = e => { URL.revokeObjectURL(u); no(e); }; i.src = u; });
   }
   // near-white pixels joined to the edge become see-through (the picture's own whites inside stay). false when it already has see-through parts.
   function cutOut(cv) {

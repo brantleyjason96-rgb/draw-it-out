@@ -4,7 +4,7 @@
 
 const DASH = (() => {
   const RANGES = [['week', 'This week'], ['month', 'Last 30 days'], ['all', 'All']];
-  let code = '', rng = (() => { try { return localStorage.do_drange || 'month'; } catch { return 'month'; } })(), lessons = null, open = new Set(), last = null;
+  let code = '', rng = (() => { try { return store.do_drange || 'month'; } catch { return 'month'; } })(), lessons = null, open = new Set(), last = null;
   const fmt = at => new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   const word = n => n + ' ' + (n === 1 ? 'time' : 'times');
   const nm = n => (n === 1 ? '1 student' : n + ' students');
@@ -112,8 +112,8 @@ const DASH = (() => {
   }
   function init() {
     $('#dclass').onchange = e => { code = e.target.value; open.clear(); const u = new URL(location.href); u.searchParams.set('class', code); history.replaceState(null, '', u); render(); };
-    $$('#drange button').forEach(b => (b.onclick = () => { rng = b.dataset.r; try { localStorage.do_drange = rng; } catch {} open.clear(); render(); }));
-    $('#dcsv').onclick = () => { if (!last) return; const rows = csvRows(last.b, last.cls); const a = el('a', { href: URL.createObjectURL(new Blob([SK.csv(rows)], { type: 'text/csv;charset=utf-8' })), download: 'draw-it-out-' + last.cls.replace(/[^\w]+/g, '-').toLowerCase() + '-mastery.csv' }); a.click(); toast('Saved. The file has student names, so keep it private.'); };
+    $$('#drange button').forEach(b => (b.onclick = () => { rng = b.dataset.r; try { store.do_drange = rng; } catch {} open.clear(); render(); }));
+    $('#dcsv').onclick = () => { if (!last) return; const rows = csvRows(last.b, last.cls); saveFile(new Blob([SK.csv(rows)], { type: 'text/csv;charset=utf-8' }), 'draw-it-out-' + last.cls.replace(/[^\w]+/g, '-').toLowerCase() + '-mastery.csv'); toast('Saved. The file has student names, so keep it private.'); };
     $('#dcopy').onclick = () => { if (!last) return; const txt = summaryText(last.b, last.cls, last.rng); navigator.clipboard.writeText(txt).then(() => toast('Summary copied.'), () => showCopy('Copy this summary', txt)); };
   }
   return { show, render, init, load, summaryText, csvRows, get lessons() { return lessons; }, set code(c) { code = c; } };

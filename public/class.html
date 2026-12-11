@@ -216,7 +216,12 @@ setCpick(per().name); $('#code').textContent = code; $('#pname').textContent = p
 
 const S = { mview: 'draw', q: { question: '', bg: 'graph', img: null }, sk: null, revealed: false, projSum: false, simple: false, im: null, spot: null, picks: [], hide: true, board: false, frozen: false, phist: [], stu: new Map(), conn: false };
 let TM = loadTM(code); TM.scores = TM.scores || {};
-const save = () => { if (DEMO || periodOf(code)) saveTM(code, TM); }; // a class removed in another tab is not written back
+const save = () => {
+  if (!DEMO && !periodOf(code)) return; // a class removed in another tab is not written back
+  // emails are added in the Gradebook (another page): keep them, since this page's copy of the class list never has them
+  const em = new Map(loadTM(code).roster.filter(e => e.email).map(e => [e.rid, e.email])); TM.roster.forEach(e => { if (!e.email && em.has(e.rid)) e.email = em.get(e.rid); });
+  saveTM(code, TM);
+};
 const sendSetup = withScores => ws.send({ t: 'setup', teams: TM.teams, roster: pubRoster(TM), cap: TM.cap, mpts: TM.mpts, scores: withScores ? TM.scores : undefined });
 // Another device (or a student joining) can change teams and the class list on the server; keep this copy in step.
 // Names exist only where the class list was uploaded, so entries are merged by id and a new entry shows initials.
@@ -313,6 +318,7 @@ function onmsg(m) {
       }
       break;
     case 'state': {
+      if (m.pk) projKeyNow = m.pk; // the projector window needs this to be let in
       TK.set(m.timer); S.marks = m.marks || {}; startLesson(m.qat, m.q); $('#grid').innerHTML = ''; S.stu.clear(); S.picks = m.picks || (m.spot ? [m.spot] : []); S.spot = S.picks[0] || null; S.hide = m.hide; S.board = !!m.board; S.simple = !!m.simple; S.sk = m.sk || null; S.revealed = !!m.revealed; S.projSum = !!m.sres; S.frozen = !!m.frozen; S.phist = Array.isArray(m.phist) ? m.phist : []; setQ(m.q);
       m.students.forEach(addStu);
       // A class that is already running is the truth (a second device, like a phone, must not overwrite it).
@@ -581,7 +587,13 @@ function ui() {
   $('#hide').classList.toggle('on', !S.hide); $('#hide').setAttribute('role', 'switch'); $('#hide').setAttribute('aria-checked', S.hide ? 'false' : 'true');
   $('#lbproj').classList.toggle('on', S.board);
   const gridEmpty = $('#grid .empty:not(.filtered)');
-  if (!n && !gridEmpty) $('#grid').append(el('div', { className: 'empty', textContent: 'No students yet. Share the code ' + code + ' or show the QR code.' }));
+  if (!n && !gridEmpty) $('#grid').append(el('div', { className: 'empty' }, // the first-lesson path, until anyone joins
+    el('b', { textContent: 'No students yet.' }),
+    el('ol', { style: 'text-align:left;margin:10px auto 0;max-width:440px;line-height:1.6' },
+      el('li', { textContent: 'Press Projector and drag that window to the projector screen. It shows the code ' + code + ' and a QR code. Students go to ' + location.host + '.' }),
+      el('li', { textContent: 'Pick a question on the left (or a ready-made set) and press Send.' }),
+      el('li', { textContent: 'Drawings appear here. Click one to show it on the projector.' })),
+    DEMO ? '' : el('a', { href: '/class?demo=1', textContent: 'Try it first with practice students', style: 'display:inline-block;margin-top:10px' })));
   if (n && gridEmpty) gridEmpty.remove();
   const want = TM.teams.map(t => t.id + t.name + (t.emoji || '')).join('|');
   S.stu.forEach(s => {
@@ -603,7 +615,7 @@ function ui() {
   applyPulseFilter(); pulseSummary(); renderPicks(); freezeUI();
   const sp = S.stu.get(S.spot), ab = $('#awbig'); ab.hidden = isSort || !(sp && TM.teams.length);
   if (sp) { ab.replaceChildren(icoEl('check'), sp.aw ? ' Point given (undo)' : ' Give ' + (teamNm(sp.team) || 'a team') + ' a point'); ab.onclick = () => award(sp); }
-  qActions(); renderScores(); renderRailHead(); if ($('#rep').open) drawReport();
+  qActions(); renderScores(); if ($('#rep').open) drawReport();
   paintMarks();
   if (ph.matches) renderPhone(); else if (isSort) SR.update(); else if (res) MR.update();
 }
@@ -691,7 +703,6 @@ function go(i) {
   // a new question wipes every drawing, so for 15 seconds the teacher can take it back (the server keeps the old work that long)
   if (hadWork) toast('Question sent. Everyone\u2019s drawings were cleared.', { label: 'Undo', ms: 15000, f: () => { ws.send({ t: 'undoq' }); cur = prev; setCurIdx(prev); if (prev >= 0 && qs()[prev]) rememberQ(qs()[prev]); renderSet(); } });
 }
-function renderRailHead() { /* position text depends on set + cur only */ }
 function renderSet() {
   { const a = activeSet(), f = folderById(a.folder); $('#setselt').textContent = a.name + ' (' + a.questions.length + ')'; $('#setsel').setAttribute('aria-label', 'Question set: ' + a.name + (f ? ', in folder ' + f.name : '') + '. Choose another set'); }
   const box = $('#qlist'); box.innerHTML = ''; const n = qs().length;
@@ -714,7 +725,10 @@ function renderSet() {
       ? all.map(x => el('span', { className: 'tg ro' + (own.has(SK.tagKey(x)) ? '' : ' set'), textContent: tagLabel(x), title: own.has(SK.tagKey(x)) ? 'Tag on this question' : 'Tag on the whole set' }))
       : [el('a', { className: 'tg none', textContent: 'No tag', href: '/sets?id=' + activeSet().id + '&q=' + i + '&code=' + code + '&tag=1', title: 'Add a tag to this question' })])), bs); box.append(row);
   });
-  if (!n) box.append(el('div', { className: 'mut', textContent: 'This set has no questions yet. Use + Add question, or Starter sets.', style: 'padding:12px 4px' }));
+  if (!n) box.append(el('div', { style: 'padding:12px 4px;display:grid;gap:10px' }, // a first class starts here: give it something to send
+    el('div', { className: 'mut', textContent: 'This set has no questions yet.' }),
+    el('button', { type: 'button', className: 'b pri', textContent: 'Pick a ready-made set', onclick: () => $('#starter').click() }),
+    el('div', { className: 'mut', textContent: 'Or type a Quick question below and send it, or use + Add question.' })));
   $('#pos').textContent = !n ? '' : (cur < 0 ? '–' : cur + 1) + ' of ' + n;
   if (typeof qActions === 'function') qActions();
   $('#prev').disabled = cur <= 0; $('#next').disabled = !n || cur >= n - 1;
@@ -818,7 +832,15 @@ $('#rclose').onclick = () => $('#rdlg').close();
 function copyLink() { navigator.clipboard.writeText(link).then(() => toast('Student link copied.'), () => showCopy('Copy this link', link)); }
 function showQR() { try { $('#qrbig').innerHTML = qrSvg(link); } catch { return toast('Could not make a QR code here.'); } $('#qrurl').textContent = location.host; $('#qrcode').textContent = code; $('#qrdlg').showModal(); }
 $('#join').onclick = showQR; $('#qrclose').onclick = () => $('#qrdlg').close(); $('#qrcopy').onclick = copyLink;
-$('#proj').onclick = $('#pproj').onclick = () => window.open('/projector?code=' + code, 'projector');
+let projKeyNow = '';
+// One screen (a projector that mirrors this one) means the class sees this screen: names, marks and colours. Say so once.
+async function mirrorCheck() {
+  if (DEMO || window.screen.isExtended !== false || store.do_mirror_ok) return true;
+  const a = await choose('This computer shows one screen. If the projector shows a copy of it, students will see this teaching screen: their names, your marks and the help colours.\n\nTo fix it, set the display to Extend (Windows: press Windows key + P, then Extend. Chromebook: Settings, Device, Displays, untick Mirror). Then drag the projector window onto the projector.', [{ label: 'Cancel', value: null }, { label: 'Do not show again', value: 'never' }, { label: 'Open the projector', value: 'go', kind: 'pri' }], { title: 'Is the projector a copy of this screen?' });
+  if (a === 'never') { try { store.do_mirror_ok = '1'; } catch {} }
+  return !!a;
+}
+$('#proj').onclick = $('#pproj').onclick = async () => { if (!projKeyNow) return toast('Connecting… try again in a second.'); if (!await mirrorCheck()) return; window.open('/projector?code=' + code + '#k=' + projKeyNow, 'projector'); };
 function setCardSize(w, keep) { $('#grid').style.setProperty('--cw', w + 'px'); $('#grid').dataset.size = w === '170' ? 's' : w === '320' ? 'l' : 'm'; document.querySelectorAll('#csize button').forEach(b => b.setAttribute('aria-pressed', b.dataset.z === String(w) ? 'true' : 'false')); if (!keep) try { store.do_csize = String(w); } catch (e) { } }
 document.querySelectorAll('#csize button').forEach(b => (b.onclick = () => setCardSize(b.dataset.z)));
 try { setCardSize(['170', '230', '320'].includes(store.do_csize) ? store.do_csize : '230', true); } catch (e) { setCardSize('230', true); }
@@ -842,7 +864,7 @@ function savePng() { // a contact sheet of everyone's work (initials only, as th
     const px = i % cols * w, py = Math.floor(i / cols) * h;
     x.drawImage(t, px, py + 30, w, 250); x.fillStyle = '#000'; x.font = '20px sans-serif'; x.fillText(s.name, px + 8, py + 22);
   });
-  c.toBlob(b => { const a = el('a', { href: URL.createObjectURL(b), download: 'draw-it-out-' + code + '.png' }); a.click(); });
+  c.toBlob(b => saveFile(b, 'draw-it-out-' + code + '.png'));
 }
 
 // ---- the confidence report: how the class felt, question by question ----
@@ -957,8 +979,7 @@ function reportCSV() {
     const s = S.stu.get(id), ini = s ? disp(s) : 'A student', tm = s && teamOf(s.team);
     out.push([ini, tm ? tm.name : '', ...rows.map(r => { const c = r.by[id]; return c ? PULSES[c].n : '-'; })]);
   });
-  const a = el('a', { href: URL.createObjectURL(new Blob([SK.csv(out)], { type: 'text/csv' })), download: 'confidence-' + code + '-' + new Date().toISOString().slice(0, 10) + '.csv' });
-  a.click();
+  saveFile(new Blob([SK.csv(out)], { type: 'text/csv' }), 'confidence-' + code + '-' + new Date().toISOString().slice(0, 10) + '.csv');
 }
 function reportText() {
   const rows = reportRows(), tot = reportTotal(rows), pct = pulsePct(tot.g, tot.y, tot.r);
@@ -1094,8 +1115,12 @@ function parseCSV(text) {
   return rows.map(r => r.map(x => x.trim())).filter(r => r.some(x => x));
 }
 function readList(text) {
-  let rows = parseCSV(text), lastFirst = false;
-  if (rows.length && /^(first|last|student|name)/i.test(rows[0][0])) { lastFirst = /^last/i.test(rows[0][0]) && /^first/i.test(rows[0][1] || ''); rows = rows.slice(1); } // skip a header row ("Last Name, First Name" is read the right way round)
+  let rows = parseCSV(text), lastFirst = false, teamCol = 2;
+  if (rows.length && /^(first|last|student|name)/i.test(rows[0][0])) { // a header row: skipped ("Last Name, First Name" is read the right way round)
+    lastFirst = /^last/i.test(rows[0][0]) && /^first/i.test(rows[0][1] || '');
+    teamCol = rows[0].filter(h => !/mail/i.test(h)).findIndex(h => /^(team|group|table)/i.test(h)); // only a column called Team or Group is teams (not a Student ID)
+    rows = rows.slice(1);
+  }
   let n = 0;
   rows.slice(0, 100 - TM.roster.length).forEach(r => {
     const ei = r.findIndex(x => cleanEmail(x)), email = ei >= 0 ? cleanEmail(r[ei]) : ''; // a school email column is kept here on this computer, to match Part A scores later
@@ -1103,7 +1128,8 @@ function readList(text) {
     if (lastFirst && r.length > 1) r = [r[1], r[0], ...r.slice(2)];
     const nm = (r.length === 1 ? r[0] : r[0] + ' ' + (r[1] || '')).replace(/\s+/g, ' ').trim(); if (!nm) return;
     let team = null;
-    if (r[2]) { team = TM.teams.find(t => t.name.toLowerCase() === r[2].toLowerCase()); if (!team && TM.teams.length < 12) { team = newTeam(TM.teams, r[2]); TM.teams.push(team); } team = team ? team.id : null; }
+    const tv = teamCol >= 2 ? r[teamCol] : ''; // with no header, a third column with digits in it is an ID, not a team
+    if (tv && !(teamCol === 2 && /\d/.test(tv) && !/^(team|group)/i.test(tv))) { team = TM.teams.find(t => t.name.toLowerCase() === tv.toLowerCase()); if (!team && TM.teams.length < 12) { team = newTeam(TM.teams, tv); TM.teams.push(team); } team = team ? team.id : null; }
     const p = nm.split(' ');
     TM.roster.push({ rid: rid8(), first: p[0], last: p.slice(1).join(' '), ini: iniOf(nm), team, ...(email ? { email } : {}) }); n++;
   });
@@ -1248,6 +1274,7 @@ function bot(nm, i) {
 }
 
 // ---- start ----
+onSetsChanged = () => { if (!setById(store.do_active)) setActiveId(activeSet().id); if (cur >= qs().length) cur = -1; renderSet(); };
 loadSets().then(() => {
   if (setById(store[KACT])) store.do_active = store[KACT]; // this class's own set wins over whatever another class last had open
   const set = activeSet(); setActiveId(set.id);

@@ -130,7 +130,7 @@ export function makeTests(d) {
     else if (m.t === 'sort') { if (Q.kind !== 'sort') return true; a.sort = cleanPlace(rv(t, i), m.p); tx(s.ws, { t: 'sorted', p: a.sort, done: false }); }
     else if (m.t === 'place') { if (!Q.q.model) return true; a.pl = cleanPl(rv(t, i), m.p); }
     else return true; // pulse and anything else: nothing to do in a test
-    s.tlast = Date.now(); if (was !== hasAnswer(Q, a)) tellStudent(r, s); // the question numbers on the student's page show which are answered
+    if (was !== hasAnswer(Q, a)) tellStudent(r, s); // the question numbers on the student's page show which are answered
     changed(r);
     return true;
   }
@@ -215,5 +215,5 @@ export function makeTests(d) {
     const t = r.test; if (!t || t.state !== 'open' || !t.endsAt) return;
     r.students.forEach(s => { if (!s.tdone && expired(t, s)) handIn(r, s); });
   }
-  return { studentMsg, hostMsg, hello, sweep, joinedFor, close, active: r => !!(r.test && r.test.state === 'open'), exists: r => !!r.test };
+  return { studentMsg, hostMsg, hello, sweep, joinedFor, close };
 }

@@ -93,7 +93,7 @@ function dlgOpen({ title, text, input, buttons, cancel = null, focus, node }) {
     document.body.append(d); d.showModal();
     // a destructive confirm starts on the safe button, a text box on the box, everything else on the main button
     (focus === 'node' && node ? node.querySelector('input') : focus === 'input' && inp ? inp : safe || (inp && !input.readOnly ? inp : firstPri) || row.firstChild).focus();
-    if (inp) { if (input.readOnly) inp.select(); else inp.select(); }
+    if (inp) inp.select();
   });
 }
 const ask = (text, o = {}) => dlgOpen({ title: o.title, text, cancel: false, buttons: [{ label: o.cancel || 'Cancel', value: false, safe: !!o.danger }, { label: o.ok || 'OK', value: true, kind: o.danger ? 'danger' : 'pri' }] });
@@ -103,7 +103,12 @@ const tell = (text, o = {}) => dlgOpen({ title: o.title, text, buttons: [{ label
 const askTags = (title, value, o = {}) => { const box = tagInput({ value, label: o.label || 'Tags', id: 'dlgtags' }); return dlgOpen({ title, text: o.text, node: box, cancel: null, focus: 'node', buttons: [{ label: 'Cancel', value: null }, { label: o.ok || 'Save tags', kind: 'pri', fn: () => box.getTags() }] }); };
 const choose = (text, buttons, o = {}) => dlgOpen({ title: o.title, text, cancel: null, buttons });
 const showCopy = (label, text) => dlgOpen({ title: label, input: { label: 'Select the text and copy it', value: text, readOnly: true, multiline: true }, buttons: [{ label: 'Done', value: true, kind: 'pri' }] });
-const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); Object.assign(e, props); kids.forEach(k => e.append(k)); return e; };
+// props are element properties; 'aria-…', 'data-…' and 'role' keys become attributes (as properties they would be ignored, and a screen reader would hear nothing)
+const el = (tag, props = {}, ...kids) => {
+  const e = document.createElement(tag);
+  Object.entries(props).forEach(([k, v]) => { if (/^(aria-|data-)|^role$/.test(k)) { if (v != null && v !== false) e.setAttribute(k, v === true ? 'true' : String(v)); } else e[k] = v; });
+  kids.forEach(k => e.append(k)); return e;
+};
 
 // ---- class periods ----
 let periods; try { periods = JSON.parse(store.do_periods); } catch {}
@@ -136,8 +141,6 @@ const saveTM = (c, t) => {
 const pubRoster = t => t.roster.map(e => ({ rid: e.rid, ini: e.ini, team: e.team }));
 const PRE = [['Granite', '🪨', '#475569'], ['Basalt', '🌋', '#b91c1c'], ['Quartz', '💎', '#0284c7'], ['Magma', '🔥', '#ea580c'], ['Glacier', '🧊', '#0891b2'], ['Fossil', '🦴', '#854d0e'], ['Geyser', '💧', '#1d4ed8'], ['Canyon', '🏜️', '#b45309']];
 const EMO = ['🪨', '🌋', '💎', '🔥', '🧊', '🦴', '💧', '🏜️', '🌊', '⛰️', '🌍', '⭐'];
-// The icon picker on the Teams tab. Any pasted emoji is accepted too; these are just the quick picks.
-const TEAM_ICONS = [...EMO, '🚀', '🧲', '⚡', '🌈', '🍀', '🦊', '🐙', '🦉', '🐝', '🦈', '🌵', '🌻', '🍎', '🍕', '🎈', '🎯', '🎨', '🎸', '⚽', '🏀', '🏆', '🥇', '🧩', '🔭', '🧪', '🧬', '📚', '✏️', '🛠️', '🧭', '🌙', '☀️', '🌪️', '🐉', '👾', '🤖'];
 const TEAM_COLORS = ['#475569', '#b91c1c', '#ea580c', '#b45309', '#854d0e', '#0E7C4A', '#0891b2', '#0284c7', '#1d4ed8', '#7c3aed', '#be185d', '#17212B'];
 const newTeam = (list, name) => {
   const i = list.length, p = PRE[i % PRE.length];
@@ -297,10 +300,25 @@ const db = demoWipe.then(() => new Promise((ok, no) => {
   o.onupgradeneeded = () => { const d = o.result; if (!d.objectStoreNames.contains('k')) d.createObjectStore('k'); if (!d.objectStoreNames.contains('lessons')) d.createObjectStore('lessons', { keyPath: 'id' }); if (!d.objectStoreNames.contains('tests')) d.createObjectStore('tests', { keyPath: 'id' }); };
   o.onsuccess = () => { o.result.onversionchange = () => o.result.close(); ok(o.result); }; o.onerror = no;
 }));
+// ---- tabs in step: a tab that saves sets tells the others, which read them again (the class screen opens Today in a second tab) ----
+const TAB_ID = rid8();
+const dataChannel = !DEMO && 'BroadcastChannel' in window ? new BroadcastChannel('draw-it-out-data') : null;
+let onSetsChanged = null; // a page sets this to redraw after another tab changed the sets
+async function rereadSets() { // the sets as stored, put into the SAME objects, so a page holding a set (the editor) keeps a live one
+  const [s, f, tl] = await Promise.all([idbGet('sets'), idbGet('folders'), idbGet('tags')]);
+  if (!Array.isArray(s) || !s.length) return;
+  const mine = new Map(sets.map(x => [x.id, x]));
+  sets = s.map(x => { const o = mine.get(x.id); if (!o) return x; Object.keys(o).forEach(k => delete o[k]); return Object.assign(o, x); });
+  folders = cleanFolders(f); tagLabels = Object.assign(Object.create(null), tl && typeof tl === 'object' && !Array.isArray(tl) ? tl : {});
+}
+if (dataChannel) dataChannel.onmessage = async e => {
+  if (!e.data || e.data.from === TAB_ID || e.data.kind !== 'sets' || !setsLoaded) return;
+  try { await rereadSets(); onSetsChanged && onSetsChanged(); } catch {}
+};
 const idbGet = k => db.then(d => new Promise(r => { const q = d.transaction('k').objectStore('k').get(k); q.onsuccess = () => r(q.result); }));
 let saveFailShown = false;
 function saveFail() { if (saveFailShown) return; saveFailShown = true; tell('Use Back up everything to keep a copy of your work.', { title: 'Could not save in this browser' }).then(() => (saveFailShown = false)); }
-const persistSets = () => db.then(d => new Promise(ok => { const tx = d.transaction('k', 'readwrite'), o = tx.objectStore('k'); o.put(sets, 'sets'); o.put(folders, 'folders'); o.put(tagLabels, 'tags'); tx.oncomplete = () => { ok(); driveNudge(); }; tx.onerror = tx.onabort = () => { saveFail(); ok(); }; })).catch(() => saveFail());
+const persistSets = () => db.then(d => new Promise(ok => { const tx = d.transaction('k', 'readwrite'), o = tx.objectStore('k'); o.put(sets, 'sets'); o.put(folders, 'folders'); o.put(tagLabels, 'tags'); tx.oncomplete = () => { ok(); driveNudge(); if (dataChannel) dataChannel.postMessage({ kind: 'sets', from: TAB_ID }); }; tx.onerror = tx.onabort = () => { saveFail(); ok(); }; })).catch(() => saveFail());
 function loadSets() {
   return Promise.all([idbGet('sets'), idbGet('set'), idbGet('folders'), idbGet('tags')]).then(([s, old, f, tl]) => {
     sets = s && s.length ? s : [{ id: crypto.randomUUID(), name: old ? 'My questions' : 'My first set', questions: old || [] }];
@@ -637,7 +655,9 @@ async function checkShared(after) { // call after loadSets(); a colleague's link
 }
 
 // ---- export / import question sets as a file ----
-function downloadJSON(name, data) { const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })), download: name }); a.click(); }
+// every download goes through here, so the temporary address of the file is let go afterwards
+function saveFile(blob, name) { const u = URL.createObjectURL(blob), a = el('a', { href: u, download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); }
+function downloadJSON(name, data) { saveFile(new Blob([JSON.stringify(data)], { type: 'application/json' }), name); }
 const exportSets = list => downloadJSON('draw-it-out-question-sets.json', list);
 // Every question in the file goes through the same validator as "Build with AI": good ones are added, bad ones are skipped and listed.
 async function importSetsFile(file) {

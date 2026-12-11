@@ -11,7 +11,7 @@ const PORT = process.env.PORT || 3000;
 const PUB = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
 const MAX_STU = 60, MAX_ROOMS = +process.env.MAX_ROOMS || 200;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml' };
-const ROUTES = { '/': 'index.html', '/teacher': 'teacher.html', '/class': 'class.html', '/sets': 'sets.html', '/tests': 'tests.html', '/gradebook': 'gradebook.html', '/projector': 'projector.html', '/start': 'landing.html', '/join': 'index.html', '/drive-done': 'drive-done.html', '/favicon.ico': 'favicon.svg' };
+const ROUTES = { '/': 'index.html', '/teacher': 'teacher.html', '/class': 'class.html', '/sets': 'sets.html', '/tests': 'tests.html', '/gradebook': 'gradebook.html', '/projector': 'projector.html', '/start': 'landing.html', '/join': 'index.html', '/drive-done': 'drive-done.html', '/privacy': 'privacy.html', '/favicon.ico': 'favicon.svg' };
 
 // ---- static files ----
 // Text files are compressed once (gzip) and kept in memory with an ETag, so a repeat load on school wifi is a tiny 304 reply.
@@ -334,8 +334,11 @@ function cleanModel(m) {
   });
   if (pieces.length < 2) return null;
   const spots = m.spots === 'shown' ? 'shown' : 'hidden', tol = isNum(m.tol) ? Math.round(Math.min(150, Math.max(20, m.tol))) : 60, atol = isNum(m.atol) ? Math.round(Math.min(90, Math.max(10, m.atol))) : 30;
-  if (spots === 'shown') pieces.forEach(p => { p.kx = pos[p.id].x; p.ky = pos[p.id].y; if (p.turn) p.ka = ka[p.id]; });
-  return { pub: { stage, spots, fb: m.fb === 'now' ? 'now' : 'reveal', pieces }, key: { pos, idea, tol, tols, ang: ka, atol } };
+  // "Show outlines": students see where pieces go as a shuffled list of plain shapes. Which piece belongs in which outline, and
+  // the answer angle of a turning piece, stay here (before, each piece carried its own spot, readable in the browser's tools).
+  const outlines = spots === 'shown' ? pieces.map(p => ({ x: pos[p.id].x, y: pos[p.id].y, art: p.art === 'card' || p.art === 'img' ? p.art : 'round', ...(isNum(p.s) ? { s: p.s } : {}), ...(isNum(p.ar) ? { ar: p.ar } : {}) }))
+    .map(o => [Math.random(), o]).sort((a, b) => a[0] - b[0]).map(x => x[1]) : undefined;
+  return { pub: { stage, spots, fb: m.fb === 'now' ? 'now' : 'reveal', pieces, ...(outlines ? { outlines } : {}) }, key: { pos, idea, tol, tols, ang: ka, atol } };
 }
 // ---- translations: the teacher's own words for students who read another language (a copy of SK.cleanTr in public/sortkit.js) ----
 // tr = { es: { q:'<html>', lanes:{ A:'…' }, cards:{ 1:'…' }, pieces:{ 1:'…' } }, … }. Display text only: it is matched to lanes, cards and pieces by
@@ -494,7 +497,11 @@ const stuView = s => ({ id: s.id, name: s.name, objs: s.objs, bw: s.bw, bh: s.bh
 // picks = the drawings on the projector (up to 3, side by side). spot is kept as the first pick for older screens.
 // what the marks have earned is for teacher screens only, like the marks themselves
 const hostStu = s => ({ ...stuView(s), mp: s.mp || 0 });
-const stateMsg = (r, host) => ({ t: 'state', mpts: host ? r.mpts : undefined, fresh: !r.qn && !r.restored, qat: r.qat, marks: host ? r.marks : undefined, timer: timerView(r), q: r.q, sk: host ? r.sk : undefined, revealed: !!r.revealed, sres: !!r.sres, simple: r.simple, spot: r.spot, picks: [...r.picks], hide: r.hide, board: r.board, frozen: !!r.frozen, phist: host ? r.phist : undefined, teams: r.teams, roster: pubRoster(r), scores: r.scores, cap: r.cap, students: [...r.students.values()].map(host ? hostStu : stuView) });
+// The projector's key: made from the teacher's own key, so the same teacher gets the same one after a server restart. Only the
+// teaching screen learns it (in its state) and passes it to the projector window it opens. Without it, a student who knows the
+// class code cannot open /projector and watch every classmate's work live.
+const projKey = (r, code) => createHash('sha256').update('projector|' + code + '|' + r.key).digest('hex').slice(0, 24);
+const stateMsg = (r, host) => ({ t: 'state', pk: host ? projKey(r, r.code) : undefined, mpts: host ? r.mpts : undefined, fresh: !r.qn && !r.restored, qat: r.qat, marks: host ? r.marks : undefined, timer: timerView(r), q: r.q, sk: host ? r.sk : undefined, revealed: !!r.revealed, sres: !!r.sres, simple: r.simple, spot: r.spot, picks: [...r.picks], hide: r.hide, board: r.board, frozen: !!r.frozen, phist: host ? r.phist : undefined, teams: r.teams, roster: pubRoster(r), scores: r.scores, cap: r.cap, students: [...r.students.values()].map(host ? hostStu : stuView) });
 // a point belongs to the team the student is on; if the student moves teams the point moves with them
 function fixAwards(r) {
   r.students.forEach(s => {
@@ -658,7 +665,7 @@ wss.on('connection', (ws, req) => {
   ws.on('pong', () => (ws.isAlive = true));
   ws.on('error', e => console.error('socket error:', e && e.message)); // e.g. a frame over maxPayload; the socket is closed, the process lives on
 
-  const ip = ipOf(req); ws.ip = ip;
+  const ip = ipOf(req);
   const n = (perIp.get(ip) || 0) + 1; perIp.set(ip, n);
   ws.on('close', () => { const k = (perIp.get(ip) || 1) - 1; if (k > 0) perIp.set(ip, k); else perIp.delete(ip); });
   if (n > MAX_PER_IP) { tx(ws, { t: 'err', m: 'Too many connections from this network. Try again in a minute.' }); return ws.close(); }
@@ -684,13 +691,14 @@ wss.on('connection', (ws, req) => {
         if ((ws.hostCode && ws.hostCode !== code) || (room && room !== r)) return tx(ws, { t: 'err', m: 'This connection already runs another class.' }); // one class per socket
         if (!r) {
           if (rooms.size >= MAX_ROOMS) return tx(ws, { t: 'err', m: 'Server busy' });
-          r = { key, q: cleanQ(), sk: null, mpts: cleanMpts(), revealed: false, sres: false, simple: false, spot: null, picks: [], hide: true, board: false, frozen: false, fz: null, phist: [], teams: [], roster: [], scores: {}, cap: false, qn: 0, qat: 0, marks: {}, students: new Map(), watchers: new Set(), last: Date.now() };
+          r = { code, key, q: cleanQ(), sk: null, mpts: cleanMpts(), revealed: false, sres: false, simple: false, spot: null, picks: [], hide: true, board: false, frozen: false, fz: null, phist: [], teams: [], roster: [], scores: {}, cap: false, qn: 0, qat: 0, marks: {}, students: new Map(), watchers: new Set(), last: Date.now() };
           if (m.setup && typeof m.setup === 'object') applySetup(r, m.setup); // a new room starts from the teacher's saved teams and scores
           rooms.set(code, r);
         } else if (r.key !== key) return tx(ws, { t: 'err', m: 'That code is in use by another teacher. Pick a different one.' });
         role = 'host'; ws.hostCode = code;
       } else {
         if (!r) return tx(ws, { t: 'err', m: 'No class with that code yet' });
+        if (m.pk !== projKey(r, code)) return tx(ws, { t: 'err', m: 'Open the projector from the teaching screen (the Projector button).', nokey: true });
         role = 'watch';
       }
       if (room && room !== r) return tx(ws, { t: 'err', m: 'This connection is already in another class.' }); // else it would keep hearing the first class with host rights
@@ -829,7 +837,7 @@ wss.on('connection', (ws, req) => {
         const nq = c.nq, nk = c.nk;
         // keep the question that is ending, with every student's work, for 15 seconds so the teacher can undo a misclick
         clearTimeout(room.undoT);
-        room.undo = { q: room.q, sk: room.sk, revealed: room.revealed, qn: room.qn, qat: room.qat, marks: { ...room.marks }, phist: room.phist.length, stu: new Map([...room.students].map(([id, s]) => [id, { objs: s.objs, sort: s.sort, pl: s.pl, done: s.done, aw: s.aw, mp: s.mp, mpt: s.mpt, pulse: s.pulse }])) };
+        room.undo = { q: room.q, sk: room.sk, revealed: room.revealed, qn: room.qn, qat: room.qat, marks: { ...room.marks }, phist: room.phist.slice(), scores: { ...room.scores }, stu: new Map([...room.students].map(([id, s]) => [id, { objs: s.objs, sort: s.sort, pl: s.pl, done: s.done, aw: s.aw, mp: s.mp, mpt: s.mpt, pulse: s.pulse }])) };
         room.undoT = setTimeout(() => { room.undo = null; }, UNDO_MS);
         snapshotPulse(room); // the colours for the question that just ended go in the report
         room.q = nq; room.sk = nk; room.revealed = false;
@@ -855,7 +863,8 @@ wss.on('connection', (ws, req) => {
       } else if (m.t === 'undoq') { // put back the question that was just replaced, with everyone's drawings
         const u = room.undo; if (!u) return tx(ws, { t: 'note', m: 'Too late to undo. Send the question again from the list.' });
         clearTimeout(room.undoT); room.undo = null;
-        room.q = u.q; room.sk = u.sk; room.revealed = u.revealed; room.qn = u.qn; room.qat = u.qat; room.marks = { ...u.marks }; room.phist.length = Math.min(room.phist.length, u.phist);
+        room.q = u.q; room.sk = u.sk; room.revealed = u.revealed; room.qn = u.qn; room.qat = u.qat; room.marks = { ...u.marks }; room.phist = u.phist; // (a copy: at the 40-entry cap, trimming by length would drop the wrong entry)
+        Object.keys(room.scores).forEach(t => { if (t in u.scores) room.scores[t] = u.scores[t]; }); // points given in those seconds go too, so scores match the marks and flags put back
         room.students.forEach((s, id) => { const o = u.stu.get(id); if (o) Object.assign(s, { objs: o.objs, sort: o.sort, pl: o.pl, done: o.done, aw: o.aw, mp: o.mp || 0, mpt: o.mpt || null, pulse: o.pulse }); });
         broadcastState(room); // teacher screen and projector rebuild from the room
         room.students.forEach(s => tx(s.ws, { ...joinedMsg(room, s), undo: true })); // each student page re-seeds from the server's copy

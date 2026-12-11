@@ -3,15 +3,18 @@ import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import WebSocket from 'ws';
+import { createHash } from 'node:crypto';
 
 const PORT = 4100 + Math.floor(Math.random() * 500);
 const srv = spawn('node', ['server.js'], { env: { ...process.env, PORT, MAX_PER_IP: '1000' }, stdio: 'ignore' }); // the suite opens more sockets than one school would; the limit itself is tested on its own server below
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 await sleep(600);
 
+const HOSTKEYS = new Map(), pkOf = (code, key) => createHash('sha256').update('projector|' + String(code).toUpperCase() + '|' + key).digest('hex').slice(0, 24);
 function client() {
   const ws = new WebSocket('ws://localhost:' + PORT), got = [];
-  const c = { ws, got, ready: new Promise(r => ws.on('open', r)), send: o => ws.send(JSON.stringify(o)) };
+  // like the teaching screen, a projector in these tests carries its class's projector key (made from the teacher's key)
+  const c = { ws, got, ready: new Promise(r => ws.on('open', r)), send: o => { if (o.t === 'host' && typeof o.key === 'string') HOSTKEYS.set(String(o.code).toUpperCase(), o.key); if (o.t === 'watch' && !('pk' in o) && HOSTKEYS.has(String(o.code).toUpperCase())) o = { ...o, pk: pkOf(o.code, HOSTKEYS.get(String(o.code).toUpperCase())) }; ws.send(JSON.stringify(o)); } };
   ws.on('message', d => got.push(JSON.parse(d)));
   c.last = t => [...got].reverse().find(m => m.t === t);
   c.wait = async (t, n = 40) => { for (let i = 0; i < n; i++) { const m = c.last(t); if (m) return m; await sleep(25); } throw new Error('timeout waiting for ' + t); };
@@ -1241,9 +1244,11 @@ await test('pieces: the answer key goes to the teacher only', async () => {
   const hs = client(); await hs.ready; hs.send({ t: 'host', code: MP_CODE, key: KEY }); assert.deepEqual((await hs.wait('state')).sk.pos[3], { x: 810, y: 312 }); hs.ws.close();
 });
 
-await test('pieces: with "show outlines" the answer spots are public on purpose (the ideas still are not)', async () => {
+await test('pieces: with "show outlines" students get the outlines as plain shapes, never which piece goes where (nor the ideas)', async () => {
   ma.clear(); mh.send(MODEL({ spots: 'shown' })); await sleep(100);
-  const q = ma.last('q').q; assert.deepEqual([q.model.pieces[0].kx, q.model.pieces[0].ky], [190, 312]); assert.ok(!JSON.stringify(q).includes('Equinox'));
+  const q = ma.last('q').q; assert.ok(!('kx' in q.model.pieces[0]) && !JSON.stringify(q).includes('"id":1,"x":190'), 'no piece carries its spot'); assert.ok(!JSON.stringify(q).includes('Equinox'));
+  assert.deepEqual(q.model.outlines.map(o => o.x + ',' + o.y).sort(), ['190,312', '500,520', '810,312']); assert.ok(q.model.outlines.every(o => !('id' in o) && !('label' in o)));
+  assert.equal(q.model.outlines.find(o => o.x === 810).art, 'card', 'an outline keeps its shape');
   mh.send(MODEL()); await sleep(80);
 });
 
@@ -1433,14 +1438,14 @@ await test('turning: the angle rules are the same in the browser and on the serv
   h.ws.close();
 });
 
-await test('turning: the answer angle never reaches students unless the outlines are shown', async () => {
+await test('turning: the answer angle never reaches students, outlines or not', async () => {
   const code = 'TURNB', h = client(); await h.ready; h.send({ t: 'host', code, key: KEY }); await h.wait('state');
   const s = client(); await s.ready; s.send({ t: 'join', code, name: 'Tia', bw: 800, bh: 500 }); await s.wait('joined');
   const pr = client(); await pr.ready; pr.send({ t: 'watch', code }); await pr.wait('state'); s.clear(); pr.clear();
   h.send(TURNQ()); await sleep(100);
   for (const q of [s.last('q').q, pr.last('q').q]) { const txt = JSON.stringify(q); assert.ok(!/"ka"|"ang"|"atol"|"kx"/.test(txt), 'no answer angle in ' + txt); assert.equal(q.model.pieces[0].a, 200, 'the start angle is public'); }
   s.clear(); h.send(TURNQ({ spots: 'shown' })); await sleep(100);
-  assert.equal(s.last('q').q.model.pieces[0].ka, 0); assert.equal(s.last('q').q.model.pieces[1].ka, 180); assert.ok(!/"atol"/.test(JSON.stringify(s.last('q').q)));
+  assert.ok(!/"ka"|"atol"|"kx"/.test(JSON.stringify(s.last('q').q)), 'outlines shown: the answer angle still stays on the server'); assert.equal(s.last('q').q.model.outlines.length, s.last('q').q.model.pieces.length);
   [h, s, pr].forEach(c => c.ws.close());
 });
 
@@ -1988,6 +1993,14 @@ await test('security: one connection is one student, so a single socket cannot h
   const o = client(); await o.ready; o.send({ t: 'join', code: 'ONEEACH', rid: 'r0002' });
   await Promise.race([o.wait('joined'), o.wait('err')]); assert.ok(o.last('joined'), 'the first initials were let go');
   [h, c, o].forEach(x => x.ws.close());
+});
+
+await test('security: the projector needs its key, which only the teaching screen gets (a student with the code cannot watch everyone)', async () => {
+  const c = client(); await c.ready; c.send({ t: 'watch', code: CODE, pk: 'guess' }); const e = await c.wait('err'); assert.ok(e.nokey); assert.ok(!c.last('state'));
+  const s2 = client(); await s2.ready; s2.send({ t: 'join', code: CODE, rid: 'r0003' }); const j = await Promise.race([s2.wait('joined'), s2.wait('err')]); assert.ok(!('pk' in j), 'students never get it');
+  const h = client(); await h.ready; h.send({ t: 'host', code: CODE, key: KEY }); const hs = await h.wait('state'); assert.equal(hs.pk, pkOf(CODE, KEY), 'the teaching screen does');
+  const p = client(); await p.ready; p.send({ t: 'watch', code: CODE, pk: hs.pk }); assert.equal((await p.wait('state')).pk, undefined, 'and the projector does not pass it on');
+  [c, s2, h, p].forEach(x => x.ws.close());
 });
 
 await test('security: a null byte in an address gets a 400, not a hung request', async () => {

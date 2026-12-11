@@ -9,6 +9,7 @@ const SS = (() => {
   let refocus = null; // after a keyboard move, put focus back where the student expects it (render() rebuilds the page)
   const blocked = () => document.body.classList.contains('frozen') || $('#sstage').matches('.locked .lockable');
   const live = msg => { const l = $('#sortlive'); if (!l) return; l.textContent = ''; setTimeout(() => (l.textContent = msg), 30); };
+  const t = (s, v) => LANG.t(s, v); // the student's language (i18n.js); "Goes in" sits inside a card, which the page scan skips
   const mk = (tag, cls, text) => { const e = document.createElement(tag); if (/^h[34]$/.test(tag)) e.dir = 'auto'; if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
   // the question box floats at the top and grows with the question: keep the sort area just below it
@@ -17,10 +18,10 @@ const SS = (() => {
   function note(c, extra) {
     const cls = [extra, sel === c.id ? 'sel' : '', fb && c.id in fb.ok ? (fb.ok[c.id] ? 'right' : 'wrong') : ''].filter(Boolean).join(' ');
     const n = SK.note(c, cls);
-    if (fb && fb.where && fb.where[c.id]) n.append(mk('span', 'where', 'Goes in ' + laneName(fb.where[c.id])));
+    if (fb && fb.where && fb.where[c.id]) n.append(mk('span', 'where', t('Goes in {lane}', { lane: laneName(fb.where[c.id]) })));
     if (!done) { // reachable and operable by keyboard or screen reader: Enter or Space picks the card up
       n.tabIndex = 0; n.setAttribute('role', 'button'); n.setAttribute('aria-pressed', String(sel === c.id));
-      n.setAttribute('aria-label', c.text + '. ' + (map[c.id] ? 'In ' + laneName(map[c.id]) + '.' : 'Not placed yet.') + (sel === c.id ? ' Picked up. Choose a lane, or press 1 to ' + q.sort.lanes.length + '.' : ' Press Enter to pick it up.'));
+      n.setAttribute('aria-label', c.text + '. ' + (map[c.id] ? t('In {lane}.', { lane: laneName(map[c.id]) }) : t('Not placed yet.')) + ' ' + (sel === c.id ? t('Picked up. Choose a lane, or press 1 to {n}.', { n: q.sort.lanes.length }) : t('Press Enter to pick it up.')));
     }
     return n;
   }
@@ -28,7 +29,7 @@ const SS = (() => {
   function target(h, name) {
     if (done) return h;
     h.tabIndex = 0; h.setAttribute('role', 'button'); h.setAttribute('aria-disabled', String(!sel));
-    h.setAttribute('aria-label', sel ? 'Put the picked-up card in ' + name : name + '. Pick up a card first.');
+    h.setAttribute('aria-label', sel ? t('Put the picked-up card in {lane}', { lane: name }) : t('{lane}. Pick up a card first.', { lane: name }));
     return h;
   }
   function render() {
@@ -43,14 +44,14 @@ const SS = (() => {
       st.append(d);
     });
     const un = ord.filter(c => !map[c.id]), pile = $('#spile'); pile.textContent = '';
-    pile.append(target(mk('h4', '', done ? 'Cards' : 'Cards to sort (' + un.length + ')'), 'the pile'));
+    pile.append(target(mk('h4', '', done ? t('Cards') : t('Cards to sort ({n})', { n: un.length })), t('the pile')));
     un.forEach(c => pile.append(note(c)));
-    if (!un.length) { const e = mk('div', 'sempty', done ? 'Your answer was sent.' : 'All cards are placed. Check your work. Then press “I’m done”.'); if (!done) e.prepend(icoEl('check', 'sm'), ' '); pile.append(e); }
+    if (!un.length) { const e = mk('div', 'sempty', t(done ? 'Your answer was sent.' : 'All cards are placed. Check your work. Then press “I’m done”.')); if (!done) e.prepend(icoEl('check', 'sm'), ' '); pile.append(e); }
     const n = s.cards.length, placed = n - un.length, right = fb ? s.cards.filter(c => fb.ok[c.id]).length : 0;
     const dn = $('#sdone'); dn.textContent = '';
-    dn.append(mk('b', '', placed + ' of ' + n + ' placed'));
-    const sn = $('#sortscore'); if (sn) { sn.hidden = !(fb && placed === n); sn.textContent = 'You got ' + right + ' of ' + n; } // the score sits in the question bar
-    const b = mk('button', 'btn', done ? 'Done' : 'I’m done'); if (done) b.append(' ', icoEl('check', 'sm')); b.disabled = done || placed < n; b.onclick = () => { done = true; send({ t: 'sort', p: map, done: true }); sel = null; render(); };
+    dn.append(mk('b', '', t('{n} of {m} placed', { n: placed, m: n })));
+    const sn = $('#sortscore'); if (sn) { sn.hidden = !(fb && placed === n); sn.textContent = t('You got {n} of {m}', { n: right, m: n }); } // the score sits in the question bar
+    const b = mk('button', 'btn', t(done ? 'Done' : 'I’m done')); if (done) b.append(' ', icoEl('check', 'sm')); b.disabled = done || placed < n; b.onclick = () => { done = true; send({ t: 'sort', p: map, done: true }); sel = null; render(); };
     dn.append(b);
     $('#smsg').hidden = !(done && !fb);
     $v().classList.toggle('allplaced', !un.length && !done); // the tray shrinks and I’m done becomes the one large button
@@ -70,7 +71,7 @@ const SS = (() => {
     if (zone === 'pile') delete map[id]; else if (q.sort.lanes.some(l => l.id === zone)) map[id] = zone; else return;
     const cd = q.sort.cards.find(c => c.id === id), left = q.sort.cards.length - Object.keys(map).length;
     sel = null; render(); send({ t: 'sort', p: map });
-    live('Placed ' + cd.text + (zone === 'pile' ? ' back in the pile' : ' in ' + laneName(zone)) + '. ' + (left ? left + ' left to sort.' : 'All cards placed. Press I’m done when you are ready.'));
+    live((zone === 'pile' ? t('Placed {card} back in the pile.', { card: cd.text }) : t('Placed {card} in {lane}.', { card: cd.text, lane: laneName(zone) })) + ' ' + (left ? t('{n} left to sort.', { n: left }) : t('All cards placed. Press I’m done when you are ready.')));
   }
   function show(nq) {
     q = nq; const on = active();
@@ -83,11 +84,11 @@ const SS = (() => {
   function pick(id, kb) {
     sel = sel === id ? null : id; if (kb) refocus = { card: id }; render();
     const c = q.sort.cards.find(x => x.id === id);
-    if (kb) live(sel ? 'Picked up ' + c.text + '. Choose a lane, or press 1 to ' + q.sort.lanes.length + '.' : 'Put ' + c.text + ' down.');
+    if (kb) live(sel ? t('Picked up {card}. Choose a lane, or press 1 to {n}.', { card: c.text, n: q.sort.lanes.length }) : t('Put {card} down.', { card: c.text }));
   }
   root.addEventListener('keydown', e => { // Enter or Space: pick a card up, then Enter on a lane to put it there. Escape puts it down.
     if (!active() || done || blocked()) return;
-    if (e.key === 'Escape' && sel) { e.preventDefault(); const id = sel; sel = null; refocus = { card: id }; render(); live('Put the card down.'); return; }
+    if (e.key === 'Escape' && sel) { e.preventDefault(); const id = sel; sel = null; refocus = { card: id }; render(); live(t('Put the card down.')); return; }
     if (sel && /^[0-9]$/.test(e.key)) { // shortcut: with a card picked up, 1, 2, 3... sends it to that lane and 0 back to the pile
       const k = +e.key, lane = k === 0 ? 'pile' : (q.sort.lanes[k - 1] || {}).id;
       if (lane) { e.preventDefault(); refocus = { first: true }; place(sel, lane); }
@@ -97,7 +98,7 @@ const SS = (() => {
     const n = e.target.closest('.nc[data-card]');
     if (n && e.target === n) { e.preventDefault(); return pick(+n.dataset.card, true); }
     const h = e.target.closest('h3[role=button],h4[role=button]'), z = h && h.parentElement.closest('[data-zone]');
-    if (z) { e.preventDefault(); if (sel) { refocus = { first: true }; place(sel, z.dataset.zone); } else live('Pick up a card first.'); }
+    if (z) { e.preventDefault(); if (sel) { refocus = { first: true }; place(sel, z.dataset.zone); } else live(t('Pick up a card first.')); }
   });
   root.addEventListener('click', e => { // tap a note, then tap a lane (or the pile)
     if (!active() || done) return;

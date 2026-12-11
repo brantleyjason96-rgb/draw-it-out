@@ -16,7 +16,7 @@ Two kinds of question:
   - On the teaching screen the set button opens **Choose a set**: every set under its folder, with search.
   - `/class?demo=1` is the demo (eight practice students; nothing is saved)
 - Landing page: `/start`
-- Projector: opened from the teaching screen. Shows one student's work, or up to three side by side, or the leaderboard, and the frozen screen while the class is frozen.
+- Projector: opened from the teaching screen, which gives it its own key; a projector address typed by hand (for example by a student) is refused. Shows one student's work, or up to three side by side, or the leaderboard, and the frozen screen while the class is frozen.
 
 ### Movable pieces on a Draw question: how they work
 - In the question editor, **Movable pieces → Add pieces students move**. Add 2 to 12 pieces (a label, plus a picture: Earth, Sun, Moon, an arrow, a text card, a moon phase, or your own picture), drag each one to where it **belongs** (the answer key), and choose how it looks to students. Press **Scatter** (or drag them yourself in *Student start*) to set where pieces begin. Students move them with the **Pieces** tool, then draw on top with the normal tools; the pen never grabs a piece.
@@ -29,7 +29,7 @@ Two kinds of question:
 - **Show outlines** polish: outlines take the shape of the piece (a rounded box for a text card), fill in when a piece is in one, and the screen reader says "moved into an outline".
 - **Starter set Place It! Move the pieces** (Starter sets, Earth Science): Seasons, Layers of the Earth, Moon phases, and the convergent, divergent and transform plate boundaries (turn the arrows). Tagged, with ideas, ready to send.
 - **Board shape**: *Wide* (Chromebook) or *Tall* (phone held upright). Pieces are the same size in both, so a tall board is easier on a phone.
-- **Students find the spot** (default): the answer spots, how close counts and the idea tags stay on the server and go to teachers only, as with Sort. **Show outlines**: faint outlines appear on every student's page and pieces slip into them. The spots are public by design in that mode.
+- **Students find the spot** (default): the answer spots, how close counts and the idea tags stay on the server and go to teachers only, as with Sort. **Show outlines**: faint outlines appear on every student's page and pieces slip into them. The outlines are sent as a shuffled list with no piece names or angles, so they show where pieces go but not which piece goes where.
 - **How close counts**: Very tight, Tight, Normal or Loose (20, 35, 60 or 90 units on a 1000-wide board; a piece at 100% is 108 wide). **Show students if they are right**: only on **Reveal answers**, or right away as each piece is placed. A wrong piece also shows a dashed ghost where it belongs, on Reveal.
 - A student's answer is one small map of the pieces they moved. It is saved on the server (a refresh loses nothing), is refused while the class is frozen or their work is on the projector, and goes back with **Undo** on a question. **Reset pieces** puts their pieces back at the start.
 - The teaching screen shows each student's board with the pieces in place, green or red rings (only on your screen) and a chip like *2 of 3 right*. The projector shows the pieces without rings or key. Everything Draw has (Pulse, Freeze, marks, Compare, lesson history) works as before.

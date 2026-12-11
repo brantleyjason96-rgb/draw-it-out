@@ -24,14 +24,14 @@ const MP = (() => {
   function snap(id) {
     if (!model || model.spots !== 'shown' || !pl[id]) return null;
     let best = null, bd = 80;
-    model.pieces.forEach(q => { if (q.kx == null) return; const d = Math.hypot(pl[id].x - q.kx, pl[id].y - q.ky); if (d < bd && !model.pieces.some(z => z.id !== id && pl[z.id] && Math.hypot(pl[z.id].x - q.kx, pl[z.id].y - q.ky) < 20)) { bd = d; best = q; } });
-    if (best) { pl[id] = { ...pl[id], x: best.kx, y: best.ky }; return true; }
+    outlinesOf(model).forEach(q => { const d = Math.hypot(pl[id].x - q.x, pl[id].y - q.y); if (d < bd && !model.pieces.some(z => z.id !== id && pl[z.id] && Math.hypot(pl[z.id].x - q.x, pl[z.id].y - q.y) < 20)) { bd = d; best = q; } });
+    if (best) { pl[id] = { ...pl[id], x: best.x, y: best.y }; return true; }
     return null;
   }
   function turn(id, deg) {
     const p = pieceById(id); if (!p || !p.turn || ctx.cantEdit()) return;
     const q = posOf(p); put(p, q.x, q.y, angOf(p) + deg); push(false); redraw(); ui();
-    live(p.label + ' turned to ' + pl[p.id].a + ' degrees. ' + nMoved() + ' of ' + model.pieces.length + ' pieces moved.');
+    live(LANG.t('{piece} turned to {n} degrees.', { piece: p.label, n: pl[p.id].a }) + ' ' + LANG.t('{n} of {m} pieces moved', { n: nMoved(), m: model.pieces.length }) + '.');
   }
   function syncList() { // one hidden button per piece, so a keyboard or screen reader can reach each one
     const box = $('#pcl'); if (!box) return;
@@ -48,12 +48,12 @@ const MP = (() => {
           const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (!k) return;
           e.preventDefault(); e.stopPropagation(); if (ctx.cantEdit()) return;
           const q = posOf(p), s = e.shiftKey ? 40 : 12; put(p, q.x + k[0] * s, q.y + k[1] * s); snap(p.id);
-          push(false); redraw(); ui(); live(p.label + ' moved. ' + nMoved() + ' of ' + model.pieces.length + ' pieces moved.');
+          push(false); redraw(); ui(); live(LANG.t('{piece} moved.', { piece: p.label }) + ' ' + LANG.t('{n} of {m} pieces moved', { n: nMoved(), m: model.pieces.length }) + '.');
         };
         box.append(b);
       });
     }
-    [...box.children].forEach((b, i) => { const p = model.pieces[i]; b.setAttribute('aria-label', p.label + (pl[p.id] ? ' (moved).' : ' (not moved yet).') + ' Use the arrow keys to move it.' + (p.turn ? ' It can turn: press [ or ] to turn it. It faces ' + angOf(p) + ' degrees.' : '')); });
+    [...box.children].forEach((b, i) => { const p = model.pieces[i]; b.setAttribute('aria-label', LANG.t(pl[p.id] ? '{piece} (moved).' : '{piece} (not moved yet).', { piece: p.label }) + ' ' + LANG.t('Use the arrow keys to move it.') + (p.turn ? ' ' + LANG.t('It can turn: press [ or ] to turn it. It faces {n} degrees.', { n: angOf(p) }) : '')); });
   }
   function ui() {
     document.querySelectorAll('[data-t=move],[data-qt=move]').forEach(b => (b.hidden = !model));
@@ -62,11 +62,11 @@ const MP = (() => {
     const sc = $('#sortscore');
     if (!model) return;
     const sp = sel != null ? pieceById(sel) : null, canTurn = !!(sp && sp.turn) && ctx.tool() === 'move';
-    $('#mpn').textContent = nMoved() + ' of ' + model.pieces.length + ' pieces moved';
-    $('#mpnote').textContent = ctx.tool() === 'move' ? '' : 'Pieces are locked while you draw. Choose Pieces to move them.';
+    $('#mpn').textContent = LANG.t('{n} of {m} pieces moved', { n: nMoved(), m: model.pieces.length });
+    $('#mpnote').textContent = ctx.tool() === 'move' ? '' : LANG.t('Pieces are locked while you draw. Choose Pieces to move them.');
     $('#mpreset').disabled = !nMoved();
-    const t = $('#mpturn'); t.hidden = !canTurn; if (canTurn) { $('#mpl').setAttribute('aria-label', 'Turn ' + sp.label + ' left'); $('#mpr').setAttribute('aria-label', 'Turn ' + sp.label + ' right'); }
-    if (sc) { const all = nMoved() === model.pieces.length, right = fb ? model.pieces.filter(p => fb.ok[p.id]).length : 0; sc.hidden = !(fb && all); sc.textContent = 'You got ' + right + ' of ' + model.pieces.length; }
+    const t = $('#mpturn'); t.hidden = !canTurn; if (canTurn) { $('#mpl').setAttribute('aria-label', LANG.t('Turn {piece} left', { piece: sp.label })); $('#mpr').setAttribute('aria-label', LANG.t('Turn {piece} right', { piece: sp.label })); }
+    if (sc) { const all = nMoved() === model.pieces.length, right = fb ? model.pieces.filter(p => fb.ok[p.id]).length : 0; sc.hidden = !(fb && all); sc.textContent = LANG.t('You got {n} of {m}', { n: right, m: model.pieces.length }); }
   }
   function set(nq, keep, force) {
     model = nq && nq.model ? nq.model : null;
@@ -78,7 +78,7 @@ const MP = (() => {
   return {
     init(c) {
       ctx = c;
-      $('#mpreset').onclick = () => { if (ctx.cantEdit() || !model) return; pl = {}; push(true); redraw(); ui(); live('Pieces put back where they started.'); };
+      $('#mpreset').onclick = () => { if (ctx.cantEdit() || !model) return; pl = {}; push(true); redraw(); ui(); live(LANG.t('Pieces put back where they started.')); };
       $('#mpl').onclick = () => turn(sel, -STEP); $('#mpr').onclick = () => turn(sel, STEP);
     },
     active: () => !!model,
@@ -120,7 +120,7 @@ const MP = (() => {
     },
     drop() {
       if (!drag) return; const d = drag; drag = null;
-      if (d.moved) { const pc = pieceById(d.id), slipped = d.rot ? null : snap(d.id); push(true); live(pc.label + (d.rot ? ' turned to ' + pl[d.id].a + ' degrees. ' : slipped ? ' moved into an outline. ' : ' moved. ') + nMoved() + ' of ' + model.pieces.length + ' pieces moved.'); }
+      if (d.moved) { const pc = pieceById(d.id), slipped = d.rot ? null : snap(d.id); push(true); live((d.rot ? LANG.t('{piece} turned to {n} degrees.', { piece: pc.label, n: pl[d.id].a }) : LANG.t(slipped ? '{piece} moved into an outline.' : '{piece} moved.', { piece: pc.label })) + ' ' + LANG.t('{n} of {m} pieces moved', { n: nMoved(), m: model.pieces.length }) + '.'); }
       redraw(); ui();
     },
     cancel() { drag = null; redraw(); }

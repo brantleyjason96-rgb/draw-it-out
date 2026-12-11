@@ -314,7 +314,7 @@ function downloadGrid(M) {
     });
     out.push([r.name, ...cells, b ? num(a) : '', b ? num(b) : '', b ? pct(a, b) : '']);
   });
-  h('a', { href: URL.createObjectURL(new Blob([SK.csv(out)], { type: 'text/csv' })), download: 'draw-it-out-gradebook-' + code + '-' + new Date().toISOString().slice(0, 10) + '.csv' }).click();
+  saveFile(new Blob([SK.csv(out)], { type: 'text/csv' }), 'draw-it-out-gradebook-' + code + '-' + new Date().toISOString().slice(0, 10) + '.csv');
 }
 
 const reload = () => testsAll().then(r => { recs = r; recs.forEach(t => { if (!t.entered) t.entered = {}; }); render(); });
