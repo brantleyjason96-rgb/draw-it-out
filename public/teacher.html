@@ -229,6 +229,7 @@ h1{font-size:var(--fs-4xl);letter-spacing:-.01em}
   <div class="dashbar">
    <div class="dctl"><label for="dclass">Class</label><select id="dclass" class="inp"></select></div>
    <div class="dctl"><span class="lbl" id="drl">Date range</span><div class="seg" id="drange" role="group" aria-labelledby="drl"><button type="button" data-r="week">This week</button><button type="button" data-r="month">Last 30 days</button><button type="button" data-r="all">All</button></div></div>
+   <div class="dctl" id="dsrcbox" hidden><span class="lbl" id="dsl">Show</span><div class="seg" id="dsrc" role="group" aria-labelledby="dsl"><button type="button" data-s="all">Live and tests</button><button type="button" data-s="live">Live only</button><button type="button" data-s="test">Tests only</button></div></div>
    <span style="flex:1"></span>
    <button type="button" class="b" id="dcsv">Save as CSV</button><button type="button" class="b" id="dcopy">Copy summary</button>
   </div>
@@ -355,7 +356,8 @@ function welcomeCard(p) {
     el('div', { className: 'mut wsteps', textContent: '1 Name your class · 2 Start it · 3 Share the code' }));
 }
 let lessonList = []; // saved lesson history, for the strip on each class card
-const refreshLessons = () => lessonsAll().then(l => { lessonList = l; if (tab === 'classes') renderClasses(); renderBackup(); });
+const refreshLessons = () => Promise.all([lessonsAll(), testsAll()]).then(([l, t]) => { lessonList = l.concat(MK.fromTests(t)); // closed tests count in the strip too
+   if (tab === 'classes') renderClasses(); renderBackup(); });
 function renderClasses() {
   const box = $('#classes'); box.innerHTML = '';
   const fresh = periods.length === 1 && !(store.do_welcomed === '1') && !lastSet(periods[0].code) && !loadTM(periods[0].code).teams.length && !loadTM(periods[0].code).roster.length;

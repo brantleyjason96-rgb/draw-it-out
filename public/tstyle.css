@@ -176,6 +176,7 @@ button.tg:focus-visible{outline:3px solid var(--c-focus,#0B6BCB);outline-offset:
 /* ---- Dashboard ---- */
 .dashbar{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end}
 .dctl{display:flex;flex-direction:column;gap:4px}
+.dctl[hidden]{display:none}
 .dctl label,.dctl .lbl{font-weight:800;font-size:var(--fs-sm)}
 .dctl select{min-width:200px;min-height:44px}
 .dnote{padding:12px 16px;border:1px solid var(--c-line);border-left:4px solid var(--c-primary-line);border-radius:var(--r-md);background:var(--c-surface);color:var(--c-ink-2);display:flex;flex-direction:column;gap:6px;font-size:var(--fs-sm)}

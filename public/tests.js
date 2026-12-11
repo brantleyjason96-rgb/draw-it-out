@@ -95,14 +95,15 @@ function restoreTest() {
 let saveT = 0;
 let drawsCap = null; // { 'studentKey|questionNumber': 'data:image/jpeg;base64,…' }, taken when the test is closed
 function record() {
-  const qs = T.qs.map(q => ({ kind: q.kind, pts: q.pts, text: q.text }));
+  const sv = saved(), tg = sv && sv.id === T.id && Array.isArray(sv.tags) ? sv.tags : [];
+  const qs = T.qs.map((q, i) => ({ kind: q.kind, pts: q.pts, text: q.text, tags: tg[i] || [] }));
   return {
     id: T.id, code, className: per.name, title: T.title, at: T.startedAt, state: T.state, released: !!T.released, hasDraw: !!T.hasDraw, qs,
     students: stu.slice().sort(byName).map(s => ({ rid: s.rid, name: full(s), per: s.pts, c: T.qs.map((q, i) => notes[s.id + ':' + i] || ''), total: s.total, of: s.of, done: s.done, graded: s.graded })), saved: Date.now(), ...(drawsCap ? { draws: drawsCap } : {})
   };
 }
 // (the Gradebook keeps which scores you have typed into Skyward on the same record, so a save here keeps them)
-async function saveRecord() { const old = await testGet(T.id), r = record(); if (old && old.entered) r.entered = old.entered; if (old && old.partA) r.partA = old.partA; if (!r.draws && old && old.draws) r.draws = old.draws; return testPut(r); }
+async function saveRecord() { const old = await testGet(T.id), r = record(); if (old && Array.isArray(old.qs)) r.qs.forEach((q, i) => { if (old.qs[i] && Array.isArray(old.qs[i].tags)) q.tags = old.qs[i].tags; }); /* the saved record wins: a tag renamed since the test started stays renamed */ if (old && old.entered) r.entered = old.entered; if (old && old.partA) r.partA = old.partA; if (!r.draws && old && old.draws) r.draws = old.draws; return testPut(r); }
 function persist() { clearTimeout(saveT); saveT = setTimeout(() => { if (T) saveRecord(); }, 1200); }
 const flush = () => { clearTimeout(saveT); return T ? saveRecord() : Promise.resolve(true); };
 window.addEventListener('pagehide', () => { if (T) flush(); });
@@ -189,11 +190,12 @@ function setup() {
 function hereNote() { const n = $('#there'); if (n) n.textContent = here ? here + (here === 1 ? ' student is' : ' students are') + ' in the class now.' : 'No students have joined yet. They can still join after you start.'; }
 function start(set) {
   const qs = set.questions, out = [];
-  qs.forEach((q, i) => { if (draft.picks[i].on) out.push({ ...qPayload(q), pts: draft.picks[i].pts }); });
+  const tags = []; // each included question's tags (set tags plus its own), for the Dashboard: kept on this computer, never sent to the server
+  qs.forEach((q, i) => { if (draft.picks[i].on) { out.push({ ...qPayload(q), pts: draft.picks[i].pts }); tags.push(SK.tagsOf(q, set)); } });
   if (!out.length) return;
   const minutes = +draft.minutes > 0 ? Math.min(180, Math.round(+draft.minutes)) : 0;
   const def = { id: Math.random().toString(36).slice(2, 12), title: draft.title.trim() || set.name, qs: out, minutes, showScores: draft.show, at: Date.now() };
-  try { store[DEF] = JSON.stringify(def); } catch { try { store.removeItem(DEF); } catch {} } // (a test with big photos may not fit: it just cannot be restored)
+  try { store[DEF] = JSON.stringify({ ...def, tags }); } catch { try { store.removeItem(DEF); } catch {} } // (a test with big photos may not fit: it just cannot be restored)
   ws.send({ t: 'tstart', ...def });
 }
 

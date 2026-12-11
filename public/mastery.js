@@ -15,6 +15,7 @@ const MK = (() => {
   // One lesson's score for one student, 0 to 100, or null when there is nothing to score.
   // `how` is the lesson record, or just its kind ('sort' | 'draw') for a lesson without pieces.
   function score(st, how) {
+    if (st.pct != null) return st.pct;                 // a test question: points earned out of points possible, already a percent
     const kind = typeof how === 'string' ? how : how && how.kind, model = !!(how && typeof how === 'object' && how.model);
     if (kind === 'sort') return st.sortPlaced > 0 && st.sortTotal > 0 ? 100 * st.sortRight / st.sortTotal : null; // a student who placed nothing has no score, not a zero
     if (model && st.placePlaced > 0 && st.placeTotal > 0) return 100 * st.placeRight / st.placeTotal;
@@ -33,6 +34,20 @@ const MK = (() => {
   const keysOf = l => { const t = (l.tags || []).map(SK.tagKey).filter(Boolean); return t.length ? [...new Set(t)] : [NOTAG]; };
   const labelOf = (l, k) => (k === NOTAG ? 'Untagged' : (l.tags || []).find(t => SK.tagKey(t) === k) || k);
 
+  // Closed tests become lesson-shaped records, one per question, so they feed the same mastery, grid and help list.
+  // A student counts on a question only when they handed in and that question has points; no score is not a zero. Equal weight with a live question.
+  function fromTests(tests) {
+    const out = [];
+    (tests || []).forEach(t => {
+      if (!t || t.state !== 'ended' || !Array.isArray(t.qs)) return;
+      t.qs.forEach((q, i) => {
+        if (!(q.pts > 0)) return;
+        const students = (t.students || []).filter(s => s.done && s.per && s.per[i] != null).map(s => ({ key: s.rid || String(s.name || '').toLowerCase().trim(), name: s.name, pct: Math.max(0, Math.min(100, 100 * s.per[i] / q.pts)), pulse: null, mark: null, sortRight: null, sortTotal: null, sortPlaced: null, missedIdeas: [] })).filter(s => s.key);
+        out.push({ id: t.id + ':' + i, code: t.code, className: t.className, at: t.at, q: (t.title ? t.title + ': ' : '') + q.text, kind: 'test', test: t.title || 'Test', testId: t.id, tags: q.tags || [], nick: false, students });
+      });
+    });
+    return out;
+  }
   // Is the latest score well above or below what came before? pts in time order or not; needs two or more. 'up' / 'down' at a 20-point swing, else null.
   function trendOf(pts) {
     const a = pts.slice().sort((x, y) => (x.at || 0) - (y.at || 0)); if (a.length < 2) return null;
@@ -68,7 +83,7 @@ const MK = (() => {
         if (sc == null) return;
         keys.forEach(k => { let e = s.tags.get(k); if (!e) { e = { label: labelOf(l, k), pts: [] }; s.tags.set(k, e); } e.pts.push({ at: l.at, score: sc, q: l.q }); });
       });
-      if (l.kind === 'sort') sig.sort++; else if (l.model) sig.pieces++; else { sig.draw++; if (anyMark) sig.marked++; else sig.drawUnmarked++; }
+      if (l.test) { /* counted in testCount */ } else if (l.kind === 'sort') sig.sort++; else if (l.model) sig.pieces++; else { sig.draw++; if (anyMark) sig.marked++; else sig.drawUnmarked++; }
     });
     // per tag: each student's number and band, the questions behind it, the ideas most often missed
     const rows = [...tags.values()].map(t => {
@@ -79,7 +94,7 @@ const MK = (() => {
       const asked = new Map();                          // idea -> { misses, of }
       t.lessons.filter(l => l.kind === 'sort' || l.model).forEach(l => l.students.forEach(st => { if (!(st.sortPlaced > 0 || st.placePlaced > 0)) return; (st.missedIdeas || []).forEach(i => { const o = asked.get(i) || { idea: i, misses: 0 }; o.misses++; asked.set(i, o); }); }));
       const ideas = [...asked.values()].sort((a, b) => b.misses - a.misses || a.idea.localeCompare(b.idea));
-      const qs = t.lessons.map(l => { const sc = l.students.map(st => score(st, l)).filter(x => x != null); return { id: l.id, q: l.q, at: l.at, kind: l.kind, model: !!l.model, n: sc.length, avg: sc.length ? Math.round(sc.reduce((a, b) => a + b, 0) / sc.length) : null }; });
+      const qs = t.lessons.map(l => { const sc = l.students.map(st => score(st, l)).filter(x => x != null); return { id: l.id, q: l.q, at: l.at, kind: l.kind, test: !!l.test, model: !!l.model, n: sc.length, avg: sc.length ? Math.round(sc.reduce((a, b) => a + b, 0) / sc.length) : null }; });
       const vals = people.filter(p => p.value != null).map(p => p.value), banded = vals.length;
       const avg = banded ? Math.round(vals.reduce((a, b) => a + b, 0) / banded) : null;
       const risk = banded ? (2 * counts.not + counts.getting) / (2 * banded) : -1;   // 1 = everyone Not yet, 0 = everyone Secure, -1 = no numbers yet
@@ -129,7 +144,7 @@ const MK = (() => {
     });
     const byCount = (a, b) => b.count - a.count || b.at - a.at || a.name.localeCompare(b.name); greenLow.sort(byCount); redHigh.sort(byCount);
     const withConf = [...students.values()].filter(s => s.conf.some(c => c.score != null)).length;
-    return { lessons: ls, students, rows, help, watch, topIdeas, grid: { cols, rows: gridRows }, latest, greenLow, redHigh, signals: sig, withConf, nick: ls.length > 0 && ls.some(l => l.nick) };
+    return { lessons: ls, testCount: new Set(ls.filter(l => l.test).map(l => l.testId)).size, students, rows, help, watch, topIdeas, grid: { cols, rows: gridRows }, latest, greenLow, redHigh, signals: sig, withConf, nick: ls.length > 0 && ls.some(l => l.nick) };
   }
   // the strip on a class card: "4 need help · Rock cycle 62% secure"
   function strip(lessons, code, now = Date.now()) {
@@ -138,5 +153,5 @@ const MK = (() => {
     const pct = top ? Math.round(100 * top.counts.secure / Math.max(1, top.counts.not + top.counts.getting + top.counts.secure)) : null;
     return { help: b.help.length, tag: top ? top.label : null, secure: pct, lessons: b.lessons.length };
   }
-  return { score, mastery, trendOf, band: bandOf, BAND_WORD, range, build, strip, NOTAG, CONF, MARK_SCORE };
+  return { score, mastery, trendOf, fromTests, band: bandOf, BAND_WORD, range, build, strip, NOTAG, CONF, MARK_SCORE };
 })();

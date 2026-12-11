@@ -1159,6 +1159,32 @@ await test('mastery: dashboard views: weakest skill first, trends, keep-an-eye-o
   const e = MK.build([]); assert.deepEqual([e.watch, e.topIdeas, e.grid.rows, e.latest], [[], [], [], null]);
 });
 
+await test('mastery: a closed test feeds the dashboard, one score per student per question, same weight as a live question', () => {
+  const T = { id: 'T1', code: 'ABCD', className: '3rd', title: 'Unit 4', at: NOW - 2 * DAY, state: 'ended',
+    qs: [{ kind: 'sort', pts: 4, text: 'Sort it', tags: ['Plates'] }, { kind: 'draw', pts: 4, text: 'Draw it', tags: ['Plates', 'Seasons'] }, { kind: 'draw', pts: 0, text: 'No points', tags: ['Plates'] }],
+    students: [{ rid: 'ann', name: 'ANN', per: [4, 2, 0], done: true }, { rid: 'bo', name: 'BO', per: [1, null, 0], done: true }, { rid: 'cy', name: 'CY', per: [4, 4, 0], done: false }, { rid: '', name: 'Di Nickname', per: [0, 0, 0], done: true }] };
+  const open = { ...T, id: 'T2', state: 'open' };
+  const ls = MK.fromTests([T, open, null]);
+  assert.equal(ls.length, 2, 'a question with no points and a test still open are left out');
+  assert.deepEqual(ls.map(l => [l.q, l.kind, l.tags.join('+')]), [['Unit 4: Sort it', 'test', 'Plates'], ['Unit 4: Draw it', 'test', 'Plates+Seasons']]);
+  assert.deepEqual(ls[0].students.map(s => [s.key, s.pct]), [['ann', 100], ['bo', 25], ['di nickname', 0]], 'not handed in (CY) and not yet scored (BO on the drawing) are no score, not a zero; a nickname matches the live key');
+  assert.deepEqual(ls[1].students.map(s => [s.key, s.pct]), [['ann', 50], ['di nickname', 0]]);
+  // alongside live questions: ANN is 100 live, 100 on the test sort -> two data points on "plates"
+  const live = [les(9, { q: 'live', kind: 'sort', tags: ['Plates'], students: [sortSt('ann', 4), sortSt('bo', 4)] })];
+  const b = MK.build(live.concat(ls), { code: 'ABCD', ...MK.range('all', NOW) }), plates = b.rows.find(r => r.label === 'Plates');
+  assert.deepEqual(plates.people.map(p => [p.name, p.n, p.value]).sort(), [['ANN', 3, 83], ['BO', 2, 63], ['Di Nickname', 2, 0]].sort(), 'live and test scores on one tag are averaged together');
+  assert.equal(b.testCount, 1); assert.deepEqual(b.signals, { sort: 1, pieces: 0, marked: 0, draw: 0, drawUnmarked: 0 }, 'a test question is not an "unmarked drawing"');
+  assert.deepEqual(plates.qs.map(q => [q.test, q.avg]), [[false, 100], [true, 42], [true, 25]]);
+  assert.equal(MK.score({ pct: 62.5 }, { kind: 'test' }), 62.5); assert.deepEqual(MK.fromTests([]), []);
+});
+
+await test('tests: a question\'s tags are kept on this computer and never go to the server', () => {
+  const src = fs.readFileSync('public/tests.js', 'utf8');
+  assert.ok(/store\[DEF\] = JSON\.stringify\(\{ \.\.\.def, tags \}\)/.test(src), 'the local copy keeps the tags');
+  assert.ok(src.includes("ws.send({ t: 'tstart', ...def })") && !/def\s*=\s*\{[^}]*tags/.test(src), 'the message to the server is built from def, which has no tags');
+  assert.ok(/tags: tg\[i\] \|\| \[\]/.test(src), 'the saved test record carries them');
+});
+
 await test('mastery: date ranges, class filter, and the honest counts of what was measured', () => {
   const L = [les(40, { q: 'old', tags: ['T'], students: [sst('ann', { mark: 'got' })] }), les(10, { q: 'mid', tags: ['T'], students: [sst('ann', { mark: 'got' })] }), les(0.2, { q: 'now', tags: ['T'], students: [sst('ann', { mark: 'not' })] }), { ...les(1, { q: 'other', tags: ['T'], students: [sst('ann', { mark: 'got' })] }), code: 'WXYZ' }, les(2, { q: 'plain', kind: 'draw', tags: [], students: [sst('ann', { pulse: 'g' })] })];
   assert.deepEqual(MK.build(L, { code: 'ABCD', ...MK.range('all', NOW) }).lessons.map(l => l.q), ['old', 'mid', 'plain', 'now']);

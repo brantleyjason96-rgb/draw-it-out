@@ -9,14 +9,17 @@ const DASH = (() => {
   const word = n => n + ' ' + (n === 1 ? 'time' : 'times');
   const nm = n => (n === 1 ? '1 student' : n + ' students');
 
-  async function load() { lessons = await lessonsAll(); return lessons; }
+  // live questions and closed tests, side by side; a test question is one score per student on the same 0 to 100 scale
+  async function load() { const [ls, ts] = await Promise.all([lessonsAll(), testsAll()]); lessons = ls.concat(MK.fromTests(ts)); return lessons; }
+  let src = (() => { try { return localStorage.do_dsrc || 'all'; } catch { return 'all'; } })();
+  const inSrc = l => src === 'all' || (src === 'test') === !!l.test;
   const classes = () => periods.map(p => ({ code: p.code, name: p.name }));
   const current = () => periods.find(p => p.code === code) || null;
 
   // ---- the numbers, as text: used by Copy summary and Save as CSV, and checked by the tests
   function summaryText(b, cls, rangeName) {
     const L = [];
-    L.push('Dashboard for ' + cls + ' (' + (RANGES.find(r => r[0] === rangeName) || RANGES[1])[1].toLowerCase() + '): ' + b.lessons.length + ' question' + (b.lessons.length === 1 ? '' : 's') + ' asked.');
+    L.push('Dashboard for ' + cls + ' (' + (RANGES.find(r => r[0] === rangeName) || RANGES[1])[1].toLowerCase() + '): ' + b.lessons.length + ' question' + (b.lessons.length === 1 ? '' : 's') + ' asked' + (b.testCount ? ', including ' + b.testCount + (b.testCount === 1 ? ' test' : ' tests') : '') + '.');
     L.push('');
     L.push('Who needs help:');
     if (!b.help.length) L.push('  Nobody is in the Not yet band on a tag or has been red twice.');
@@ -77,7 +80,7 @@ const DASH = (() => {
       tile(nHelp ? 'bad' : 'good', 'Need help', String(nHelp), nHelp ? 'of ' + nm(total) + ' · start with ' + b.help[0].name : (total ? 'of ' + nm(total) + ' · nobody is Not yet on a skill' : 'no students yet')),
       tile(weak && weak.risk >= 0.5 ? 'bad' : weak && weak.risk >= 0.25 ? 'warn' : 'good', 'Weakest skill', weak ? weak.label : 'Not yet', weak ? weak.counts.not + ' Not yet · ' + weak.counts.getting + ' Getting there · ' + weak.counts.secure + ' Secure' : 'needs two scores per student on a skill'),
       tile(lat && lat.avg != null ? MK.band(lat.avg) === 'secure' ? 'good' : MK.band(lat.avg) === 'not' ? 'bad' : 'warn' : '', 'Last question', lat && lat.avg != null ? lat.avg + '%' : '–', lat ? '“' + (lat.q.length > 46 ? lat.q.slice(0, 45) + '…' : lat.q) + '” · ' + fmt(lat.at) + (lat.avg == null ? ' · no scores' : '') : ''),
-      tile('', 'Questions asked', String(b.lessons.length), [sg.sort && sg.sort + ' sort', sg.pieces && sg.pieces + ' pieces', sg.draw && sg.draw + ' drawing'].filter(Boolean).join(' · ')));
+      tile('', 'Questions asked', String(b.lessons.length), [b.testCount && b.testCount + (b.testCount === 1 ? ' test' : ' tests'), sg.sort && sg.sort + ' sort', sg.pieces && sg.pieces + ' pieces', sg.draw && sg.draw + ' drawing'].filter(Boolean).join(' · ')));
   }
 
   // ---- 2. who needs help first: a card per student with the skills behind it
@@ -149,7 +152,7 @@ const DASH = (() => {
       if (!r.people.length) ppl.append(t('p', 'mut', 'No one has a score on this tag yet.'));
       r.people.forEach(p => ppl.append(el('div', { className: 'mp' }, t('span', 'mpn', p.name), el('span', { className: 'mpv ' + (p.band || 'nodata') }, p.band ? p.value + '% · ' + MK.BAND_WORD[p.band] : 'Not enough data (' + p.n + ')', trendEl(p.trend)), t('small', 'mut', 'last ' + fmt(p.last)))));
       const qsc = el('div', { className: 'mcol' }, t('h4', '', 'Questions behind it'));
-      r.qs.slice().reverse().forEach(q => qsc.append(el('div', { className: 'mq' }, t('span', 'mqt', q.q), t('small', 'mut', fmt(q.at) + ' · ' + (q.kind === 'sort' ? 'Sort' : q.model ? 'Pieces' : 'Draw') + ' · ' + (q.avg == null ? (q.kind === 'sort' ? 'no one placed cards' : q.model ? 'no one moved pieces' : 'no marks, confidence only') : 'class average ' + q.avg + '%')))));
+      r.qs.slice().reverse().forEach(q => qsc.append(el('div', { className: 'mq' }, t('span', 'mqt', q.q), t('small', 'mut', fmt(q.at) + ' · ' + (q.test ? 'Test' : q.kind === 'sort' ? 'Sort' : q.model ? 'Pieces' : 'Draw') + ' · ' + (q.avg == null ? (q.test ? 'not scored yet' : q.kind === 'sort' ? 'no one placed cards' : q.model ? 'no one moved pieces' : 'no marks, confidence only') : 'class average ' + q.avg + '%')))));
       det.append(ppl, qsc);
       if (r.ideas.length) { const id = el('div', { className: 'mcol' }, t('h4', '', 'Ideas most often missed')); r.ideas.slice(0, 6).forEach(i => id.append(el('div', { className: 'mq' }, t('span', 'mqt', i.idea), t('small', 'mut', 'missed ' + word(i.misses))))); det.append(id); }
       row.append(det);
@@ -187,7 +190,9 @@ const DASH = (() => {
     const root = $('#dashbody'); if (!root || lessons == null) return;
     const sel = $('#dclass'); sel.replaceChildren(...classes().map(c => el('option', { value: c.code, textContent: c.name, selected: c.code === code })));
     $$('#drange button').forEach(b => b.setAttribute('aria-pressed', b.dataset.r === rng ? 'true' : 'false'));
-    const cls = current(), b = MK.build(lessons, { code, ...MK.range(rng) }); last = { b, cls: cls ? cls.name : '', rng };
+    const hasTests = lessons.some(l => l.test && l.code === code); if (!hasTests) src = 'all';
+    $('#dsrcbox').hidden = !hasTests; $$('#dsrc button').forEach(x => x.setAttribute('aria-pressed', x.dataset.s === src ? 'true' : 'false'));
+    const cls = current(), b = MK.build(lessons.filter(inSrc), { code, ...MK.range(rng) }); last = { b, cls: cls ? cls.name : '', rng };
     root.replaceChildren();
     const any = lessons.some(l => l.code === code);
     $('#dcsv').disabled = $('#dcopy').disabled = !b.lessons.length;
@@ -195,7 +200,7 @@ const DASH = (() => {
     const sg = b.signals, warn = el('div', { className: 'dwarn' });
     if (sg.drawUnmarked) warn.append(t('p', '', sg.drawUnmarked + ' of the ' + sg.draw + ' drawing question' + (sg.draw === 1 ? '' : 's') + ' in this range ' + (sg.drawUnmarked === 1 ? 'has' : 'have') + ' no marks, so ' + (sg.drawUnmarked === 1 ? 'it shows' : 'they show') + ' confidence only. Marking drawings adds them to mastery.'));
     if (b.nick && cls) warn.append(el('p', { className: 'nick' }, 'Students joined with nicknames, so history is matched by nickname. Add a class list for reliable tracking. ', el('a', { href: '/class?code=' + code + '&setup=1', textContent: 'Teams and class list' }), '.'));
-    const how = el('details', { className: 'dhow' }, el('summary', {}, 'What this measures, and what it can’t'), t('p', '', 'This shows what the app measures: sort accuracy, pieces placed in the right spot, the confidence colour each student picks, and the marks you give drawings. A drawing you did not mark counts as confidence only. On a question with pieces, the score is the pieces placed right; the drawing on top is not scored. A band needs two scores on a skill: under 50 is Not yet, 50 to 79 Getting there, 80 and up Secure.'));
+    const how = el('details', { className: 'dhow' }, el('summary', {}, 'What this measures, and what it can’t'), t('p', '', 'This shows what the app measures: sort accuracy, pieces placed in the right spot, the confidence colour each student picks, and the marks you give drawings. A drawing you did not mark counts as confidence only. On a question with pieces, the score is the pieces placed right; the drawing on top is not scored. A closed test counts too: each question is one score per student (points earned out of points possible), the same weight as a live question, and only for students who handed in. Tests count under the tags you gave the questions. A band needs two scores on a skill: under 50 is Not yet, 50 to 79 Getting there, 80 and up Secure.'));
     if (!b.lessons.length) {
       root.append(how, el('div', { className: 'dempty' }, t('b', '', any ? 'Nothing in this date range.' : 'Run a class and this fills in.'), t('p', 'mut', any ? 'Try “Last 30 days” or “All”. Sort questions, pieces questions and marked drawings count toward mastery.' : 'Sort questions, pieces questions and marked drawings count toward mastery.')));
       return;
@@ -215,6 +220,7 @@ const DASH = (() => {
   }
   function init() {
     $('#dclass').onchange = e => { code = e.target.value; open.clear(); showAll = false; const u = new URL(location.href); u.searchParams.set('class', code); history.replaceState(null, '', u); render(); };
+    $$('#dsrc button').forEach(b => (b.onclick = () => { src = b.dataset.s; try { localStorage.do_dsrc = src; } catch {} open.clear(); render(); }));
     $$('#drange button').forEach(b => (b.onclick = () => { rng = b.dataset.r; try { localStorage.do_drange = rng; } catch {} open.clear(); render(); }));
     $('#dcsv').onclick = () => { if (!last) return; const rows = csvRows(last.b, last.cls); const a = el('a', { href: URL.createObjectURL(new Blob([SK.csv(rows)], { type: 'text/csv;charset=utf-8' })), download: 'draw-it-out-' + last.cls.replace(/[^\w]+/g, '-').toLowerCase() + '-mastery.csv' }); a.click(); toast('Saved. The file has student names, so keep it private.'); };
     $('#dcopy').onclick = () => { if (!last) return; const txt = summaryText(last.b, last.cls, last.rng); navigator.clipboard.writeText(txt).then(() => toast('Summary copied.'), () => showCopy('Copy this summary', txt)); };
