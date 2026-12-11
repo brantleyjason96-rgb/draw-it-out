@@ -153,6 +153,9 @@ h1{font-size:var(--fs-4xl);letter-spacing:-.01em}
 .shelf>div{background:#fff;border:1px dashed var(--c-control);border-radius:var(--r-xl);padding:14px 16px}
 .bkrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:36px;padding:16px 0 8px;border-top:1px solid var(--line);font-size:var(--fs-sm)}
 .bkrow.stale b{color:var(--amber-d)}
+.drvrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;margin-top:8px;border-radius:var(--r-lg,12px);background:#fff;border:1px solid var(--line);font-size:var(--fs-sm)}
+.drvrow.err{border-color:var(--amber-d);background:#fffbeb}
+.drvrow .ic{font-size:20px;line-height:1}
 .ta-emptycard{max-width:560px;margin:8px auto;width:100%;text-align:center;padding:32px 28px}
 .ta-emptycard h2{font-size:var(--fs-3xl)}
 .counts{display:flex;justify-content:center;gap:8px;margin:20px 0 22px;flex-wrap:wrap}
@@ -304,7 +307,8 @@ h1{font-size:var(--fs-4xl);letter-spacing:-.01em}
   </div>
  </div>
 
- <div class="bkrow" id="bk"><b id="bkt"></b><span class="mut" id="bkd"></span><span style="flex:1"></span><button class="b sm pri" id="bkup">Back up now</button><button class="b sm" id="rst">Restore</button><input type="file" id="restore" accept=".json,application/json" hidden></div>
+ <div class="bkrow" id="bk"><b id="bkt"></b><span class="mut" id="bkd"></span><span style="flex:1"></span><button class="b sm pri" id="bkup">Back up now</button><button class="b sm" id="rst">Restore</button><button class="b sm" id="mvsend" title="Send everything to another computer or browser with a one-time code">Move…</button><button class="b sm" id="mvget">Get from another computer</button><a class="b sm" href="/start?nettest=1#nethead" title="Check that this network lets the live connection through">Test this network</a><input type="file" id="restore" accept=".json,application/json" hidden></div>
+ <div class="drvrow" id="drv" role="region" aria-label="Google Drive backup" hidden></div>
 </main>
 
 <dialog id="icondlg" class="icdlg">
@@ -327,6 +331,7 @@ h1{font-size:var(--fs-4xl);letter-spacing:-.01em}
 <script src="/common.js"></script>
 <script src="/sortkit.js"></script>
 <script src="/tcommon.js"></script>
+<script src="/drive.js"></script>
 <script src="/aibuild.js"></script>
 <script src="/mastery.js"></script>
 <script src="/dashboard.js"></script>
@@ -352,7 +357,8 @@ function welcomeCard(p) {
   f.append(inp, el('button', { className: 'b pri', textContent: 'Start class', type: 'submit', style: 'min-height:52px' }));
   f.onsubmit = e => { e.preventDefault(); const v = inp.value.trim().slice(0, 40); if (v) { p.name = v; savePeriods(); } try { store.do_welcomed = '1'; } catch {} location.href = '/class?code=' + p.code; };
   return el('div', { className: 'card welcome', style: 'grid-column:1/-1' }, el('h2', { textContent: 'Welcome. Let’s set up your first class.' }), el('p', { className: 'mut', textContent: 'Give it a name your students will recognise.', style: 'margin:6px 0 0' }), f,
-    el('div', { className: 'mut wsteps', textContent: '1 Name your class · 2 Start it · 3 Share the code' }));
+    el('div', { className: 'mut wsteps', textContent: '1 Name your class · 2 Start it · 3 Share the code' }),
+    el('div', { className: 'mut wsteps' }, 'Before your first class: ', el('a', { href: '/start?nettest=1#nethead', textContent: 'test the school network' }), ' (best on a student device).'));
 }
 let lessonList = []; // saved lesson history, for the strip on each class card
 const refreshLessons = () => Promise.all([lessonsAll(), testsAll()]).then(([l, t]) => { lessonList = l.concat(MK.fromTests(t)); // closed tests count in the strip too
@@ -563,11 +569,14 @@ function backupReminder() {
   const box = $('#bkremind'); box.hidden = true; box.replaceChildren();
   const last = lastBackup(), since = lessonList.filter(l => l.at > last).length, base = last || +store.do_first || Date.now(), days = Math.floor((Date.now() - base) / 864e5);
   const hasData = sets.some(s => s.questions.length) || periods.some(p => { const t = loadTM(p.code); return t.teams.length || t.roster.length; }) || lessonList.length;
-  if (!hasData || Date.now() < (+store.do_bk_snooze || 0)) return;
-  const why = since >= 5 ? 'You have run ' + since + ' lessons since your last backup. Lesson history, with student names, lives only on this computer.' : days >= 14 ? (last ? 'It has been ' + days + ' days since your last backup.' : 'You have not made a backup yet.') + ' Your sets, class lists and lesson history live only on this computer.' : '';
+  if (!hasData || Date.now() < (+store.do_bk_snooze || 0) || (DRIVE.connected() && !DRIVE.status().err)) return; // Drive saves as you go
+  const names = periods.some(p => loadTM(p.code).roster.length), driveOffer = driveCfgOn && !DRIVE.connected();
+  // class lists with real names and no copy anywhere: say so now, not in two weeks
+  const why = !last && names ? 'Your class list' + (periods.length > 1 ? 's' : '') + ' and lesson history live only in this browser. Clearing it, or a new computer, would lose them.' : since >= 5 ? 'You have run ' + since + ' lessons since your last backup. Lesson history, with student names, lives only on this computer.' : days >= 14 ? (last ? 'It has been ' + days + ' days since your last backup.' : 'You have not made a backup yet.') + ' Your sets, class lists and lesson history live only on this computer.' : '';
   if (!why) return;
   box.append(el('b', { textContent: 'Time for a backup' }), el('span', { textContent: why }), el('span', { style: 'flex:1' }),
-    el('button', { type: 'button', className: 'b sm pri', textContent: 'Back up now', onclick: async () => { await doBackup(); renderBackup(); backupReminder(); } }),
+    driveOffer ? el('button', { type: 'button', className: 'b sm pri', textContent: 'Back up to Google Drive', onclick: () => DRIVE.connect(afterDrive) }) : '',
+    el('button', { type: 'button', className: 'b sm' + (driveOffer ? '' : ' pri'), textContent: 'Back up now', onclick: async () => { await doBackup(); renderBackup(); backupReminder(); } }),
     el('button', { type: 'button', className: 'b sm', textContent: 'Not now', onclick: () => { try { store.do_bk_snooze = String(Date.now() + 3 * 864e5); } catch {} backupReminder(); } }));
   box.hidden = false;
 }
@@ -576,7 +585,7 @@ function renderBackup() {
   const stale = backupStale();
   $('#bk').classList.toggle('stale', stale);
   $('#bkt').textContent = stale ? 'Class lists live only on this computer.' : 'Your work is backed up.';
-  $('#bkd').textContent = backupText() + '. A backup file lets you move to another computer.';
+  $('#bkd').textContent = backupText() + '. New computer or browser? Use Move.';
 }
 
 // One "New set" button: every way to start a set
@@ -598,6 +607,36 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && menu) clos
 $('#impfile').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f && await importSetsFile(f)) { renderSets(); renderShelf(); } };
 $('#bkup').onclick = async () => { await doBackup(); renderBackup(); };
 $('#rst').onclick = () => $('#restore').click();
+const afterMove = () => location.reload(); // class lists, periods and keys are read at load, so start fresh with what arrived
+$('#mvsend').onclick = async () => { await sendMove(); renderBackup(); };
+$('#mvget').onclick = () => getMove(afterMove);
+// ---- Google Drive backup (drive.js): a row under the backup row, only when the server has it set up ----
+const afterDrive = () => { renderClasses(); renderSets(); renderShelf(); refreshLessons(); renderDrive(); };
+let driveCfgOn = false;
+async function renderDrive() {
+  const box = $('#drv'), c = await DRIVE.config(); if (driveCfgOn !== !!c.on) { driveCfgOn = !!c.on; backupReminder(); } box.hidden = !c.on || DEMO; if (box.hidden) return;
+  const st = DRIVE.status(), btn = (t, f, pri) => el('button', { type: 'button', className: 'b sm' + (pri ? ' pri' : ''), textContent: t, onclick: f });
+  box.classList.toggle('err', !!st.err);
+  if (!st.on) {
+    box.replaceChildren(el('span', { className: 'ic', textContent: '☁', ariaHidden: 'true' }),
+      el('span', {}, el('b', { textContent: st.err ? 'Google Drive backup stopped. ' : 'Save automatically to Google Drive. ' }), st.err || 'Saved to your own Drive as you go, and it follows you to any computer.'),
+      el('span', { style: 'flex:1' }), btn(st.err ? 'Connect again' : 'Back up to Google Drive', () => DRIVE.connect(afterDrive), true));
+  } else {
+    box.replaceChildren(el('span', { className: 'ic', textContent: '☁', ariaHidden: 'true' }),
+      el('span', {}, el('b', { textContent: 'Google Drive backup is on' }), ' · ' + (st.email ? st.email + ' · ' : '') + (st.busy ? 'saving…' : st.ago) + (st.err ? ' · ' + st.err : '')),
+      el('span', { style: 'flex:1' }), btn('Save now', async () => { await DRIVE.save(true); renderBackup(); }), btn('Restore from Drive…', () => DRIVE.restoreDialog(afterDrive)), btn('Stop', () => DRIVE.disconnect(renderDrive)));
+  }
+}
+DRIVE.onChange(() => { renderDrive(); renderBackup(); });
+// Today brings in what your other computer saved: on opening, and when you come back to this tab
+let lastPull = 0;
+async function drivePull() {
+  if (Date.now() - lastPull < 60e3) return; lastPull = Date.now();
+  const said = await DRIVE.pull(); if (said) { afterDrive(); toast('Brought in your work from your other computer.'); }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') drivePull(); });
+setInterval(renderDrive, 60e3);
+renderDrive();
 $('#restore').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) doRestore(f, () => { renderClasses(); renderSets(); renderBackup(); }); };
 
 // ---- Teams tab: names, icons, colours and order, one class at a time ----
@@ -877,7 +916,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) askS
 renderClasses(); renderBackup();
 setTab(tab);
 DASH.init(); lessonsTrim().then(refreshLessons);
-loadSets().then(() => { renderSets(); renderShelf(); checkShared(() => { renderSets(); renderShelf(); }); });
+onSetsChanged = () => { renderSets(); renderShelf(); };
+loadSets().then(() => { renderSets(); renderShelf(); checkShared(() => { renderSets(); renderShelf(); }); drivePull(); });
 </script>
 </body>
 </html>

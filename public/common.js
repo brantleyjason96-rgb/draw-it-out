@@ -105,8 +105,8 @@ function drawPiece(x, p, pos, o) {
   if (o.focus) {
     x.setLineDash([8, 5]); ring('#0B6BCB', 5); x.setLineDash([]);
     if (p.turn) { // the turn handle: a dot on a short stem, with a turning arrow in it
-      const h = handlePos(pos, turn, R + 40), e = h; const r0 = R + 6, ra = (turn - 90) * Math.PI / 180;
-      x.strokeStyle = '#0B6BCB'; x.lineWidth = 4; x.beginPath(); x.moveTo(pos.x + r0 * Math.cos(ra), pos.y + r0 * Math.sin(ra)); x.lineTo(e.x, e.y); x.stroke();
+      const h = handlePos(pos, turn, R + 40); const r0 = R + 6, ra = (turn - 90) * Math.PI / 180;
+      x.strokeStyle = '#0B6BCB'; x.lineWidth = 4; x.beginPath(); x.moveTo(pos.x + r0 * Math.cos(ra), pos.y + r0 * Math.sin(ra)); x.lineTo(h.x, h.y); x.stroke();
       x.beginPath(); x.arc(h.x, h.y, 20, 0, 7); x.fillStyle = '#0B6BCB'; x.fill(); x.lineWidth = 3; x.strokeStyle = '#fff'; x.stroke();
       x.fillStyle = '#fff'; x.font = '800 26px ' + FONT; x.fillText('↻', h.x, h.y + 1);
     }
@@ -123,14 +123,16 @@ function drawPiece(x, p, pos, o) {
   x.restore();
 }
 // o: { ok:{id:bool}, where:{id:{x,y,a?}}, whereLabels, spots, tolRings:tol, focus (selected piece id), skip, only, fs }
+// where the outlines are: students and the projector get model.outlines (plain shapes, no piece ids); the editor has the key itself
+const outlinesOf = model => model.outlines || model.pieces.filter(p => p.kx != null).map(p => ({ x: p.kx, y: p.ky, art: p.art, s: p.s, ar: p.ar }));
 function paintPieces(x, model, pl, bw, bh, o = {}) {
   const r = stageRect(model, bw, bh), fs = Math.max(21, 10 / r.k);
   x.save(); x.translate(r.x, r.y); x.scale(r.k, r.k);
   const shape = (p, X, Y, pad, stroke, fill) => { const b = pieceBox(p); x.setLineDash([10, 7]); x.lineWidth = 3; x.beginPath(); if (p.art === 'card' || p.art === 'img') x.roundRect(X - b.w / 2 - pad, Y - b.h / 2 - pad, b.w + pad * 2, b.h + pad * 2, 12); else x.arc(X, Y, Math.max(b.w, b.h) / 2 + pad, 0, 7); if (fill) { x.fillStyle = fill; x.fill(); } x.strokeStyle = stroke; x.stroke(); x.setLineDash([]); };
   const circle = (X, Y, rad, stroke, fill) => { x.setLineDash([10, 7]); x.lineWidth = 3; x.beginPath(); x.arc(X, Y, rad, 0, 7); if (fill) { x.fillStyle = fill; x.fill(); } x.strokeStyle = stroke; x.stroke(); x.setLineDash([]); };
-  if (o.spots) model.pieces.forEach(p => { // outlines in the shape of the piece; one that has a piece in it is filled in more
-    if (p.kx == null) return; const taken = model.pieces.some(q => pl && pl[q.id] && Math.hypot(pl[q.id].x - p.kx, pl[q.id].y - p.ky) < 20);
-    shape(p, p.kx, p.ky, 8, '#0B6BCB', taken ? 'rgba(11,107,203,.22)' : 'rgba(11,107,203,.07)');
+  if (o.spots) outlinesOf(model).forEach(z => { // outlines in the shape of the piece; one that has a piece in it is filled in more
+    const taken = Object.values(pl || {}).some(q => q && Math.hypot(q.x - z.x, q.y - z.y) < 20);
+    shape(z, z.x, z.y, 8, '#0B6BCB', taken ? 'rgba(11,107,203,.22)' : 'rgba(11,107,203,.07)');
   });
   if (o.tolRings) model.pieces.forEach((p, i) => { // the area where a piece counts as right: the question's setting, or the piece's own
     const rad = p.tl || o.tolRings; circle(p.kx, p.ky, rad, '#0B6BCB', 'rgba(11,107,203,.10)'); x.font = '700 ' + fs * .8 + 'px ' + FONT; x.textAlign = 'center'; x.textBaseline = 'bottom'; x.fillStyle = '#0B5CAD'; x.fillText(String(i + 1), p.kx, p.ky - rad - 2);
@@ -323,7 +325,7 @@ const scoreMax = list => Math.max(1, ...list.map(x => x.score));
 // WebSocket with automatic reconnect. onopen runs on every (re)connect so pages can re-handshake.
 function connect(onmsg, onopen, onstatus) {
   let ws, delay = 500, closed = false;
-  const api = { send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }, open() { return !!ws && ws.readyState === 1; }, close() { closed = true; if (ws) ws.close(); } };
+  const api = { send(o) { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(o)); return true; } return false; }, open() { return !!ws && ws.readyState === 1; }, close() { closed = true; if (ws) ws.close(); } };
   (function open() {
     ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
     ws.onopen = () => { delay = 500; onstatus && onstatus(true); onopen(); };

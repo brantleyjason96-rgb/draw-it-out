@@ -16,7 +16,7 @@ Two kinds of question:
   - On the teaching screen the set button opens **Choose a set**: every set under its folder, with search.
   - `/class?demo=1` is the demo (eight practice students; nothing is saved)
 - Landing page: `/start`
-- Projector: opened from the teaching screen. Shows one student's work, or up to three side by side, or the leaderboard, and the frozen screen while the class is frozen.
+- Projector: opened from the teaching screen, which gives it its own key; a projector address typed by hand (for example by a student) is refused. Shows one student's work, or up to three side by side, or the leaderboard, and the frozen screen while the class is frozen.
 
 ### Movable pieces on a Draw question: how they work
 - In the question editor, **Movable pieces → Add pieces students move**. Add 2 to 12 pieces (a label, plus a picture: Earth, Sun, Moon, an arrow, a text card, a moon phase, or your own picture), drag each one to where it **belongs** (the answer key), and choose how it looks to students. Press **Scatter** (or drag them yourself in *Student start*) to set where pieces begin. Students move them with the **Pieces** tool, then draw on top with the normal tools; the pen never grabs a piece.
@@ -29,7 +29,7 @@ Two kinds of question:
 - **Show outlines** polish: outlines take the shape of the piece (a rounded box for a text card), fill in when a piece is in one, and the screen reader says "moved into an outline".
 - **Starter set Place It! Move the pieces** (Starter sets, Earth Science): Seasons, Layers of the Earth, Moon phases, and the convergent, divergent and transform plate boundaries (turn the arrows). Tagged, with ideas, ready to send.
 - **Board shape**: *Wide* (Chromebook) or *Tall* (phone held upright). Pieces are the same size in both, so a tall board is easier on a phone.
-- **Students find the spot** (default): the answer spots, how close counts and the idea tags stay on the server and go to teachers only, as with Sort. **Show outlines**: faint outlines appear on every student's page and pieces slip into them. The spots are public by design in that mode.
+- **Students find the spot** (default): the answer spots, how close counts and the idea tags stay on the server and go to teachers only, as with Sort. **Show outlines**: faint outlines appear on every student's page and pieces slip into them. The outlines are sent as a shuffled list with no piece names or angles, so they show where pieces go but not which piece goes where.
 - **How close counts**: Very tight, Tight, Normal or Loose (20, 35, 60 or 90 units on a 1000-wide board; a piece at 100% is 108 wide). **Show students if they are right**: only on **Reveal answers**, or right away as each piece is placed. A wrong piece also shows a dashed ghost where it belongs, on Reveal.
 - A student's answer is one small map of the pieces they moved. It is saved on the server (a refresh loses nothing), is refused while the class is frozen or their work is on the projector, and goes back with **Undo** on a question. **Reset pieces** puts their pieces back at the start.
 - The teaching screen shows each student's board with the pieces in place, green or red rings (only on your screen) and a chip like *2 of 3 right*. The projector shows the pieces without rings or key. Everything Draw has (Pulse, Freeze, marks, Compare, lesson history) works as before.
@@ -49,6 +49,40 @@ Two kinds of question:
 - The projector can show one student's lanes, or class-wide percentages (no names, no key).
 - Sets with sort questions export, import, back up and share by link like any other. A few ready-made sort questions are in the starter set **Sort It!**
 - Code: `public/sortkit.js` (shared), `sortedit.js` (editor), `sortstu.js` (student), `sortres.js` (class results); server rules are in the "sort questions" section of `server.js`.
+
+## Backup, and moving to another computer or browser
+Everything a teacher owns (sets, class periods, class lists, lesson history, test results) lives in one browser. The bottom of Today has:
+- **Back up now** saves one JSON file. *Questions only* has no names; *Include class lists* has names, lesson history and test results. Keep that file private.
+- **Restore** reads a backup file. It adds what is missing and **updates** anything changed more recently in the file (a set edited later, a class list changed later). Nothing is deleted. Class keys are never in a file.
+- **Move…** sends everything to another computer or browser with a one-time code (`ABCD-EFGH-JKMN`). The browser encrypts it with a key made from the code (PBKDF2 + AES-GCM); the server keeps only the scrambled copy, under a hash of the code, for 15 minutes, and hands it out once. It also carries the key that runs this teacher's class codes, so a class opens on the new computer instead of "in use by another teacher". On the other computer: **Get from another computer**, type the code. Moving back and forth keeps the newer copy of each set and class list.
+- Code: `buildBackup` / `applyBackup` / `sendMove` / `getMove` in `tcommon.js`, `/api/move/` in `server.js`. Limits: 12 MB, 25 waiting moves, 3 per network address, 30 wrong codes per address per 15 minutes.
+
+## Google Drive backup (automatic)
+When the server is set up for it, Today shows **Back up to Google Drive**. The teacher signs in with Google once on each computer, and then:
+- **Saving is automatic.** About 20 seconds after anything changes (sets, classes, class lists, lesson history, test results), and when the page is hidden, a copy goes to the **hidden app folder of the teacher's own Google Drive**. It is one file a day for each computer, and the last 14 days are kept. An unchanged page uploads nothing. The scope is `drive.appdata`, so the app sees only its own files there and nothing else in the teacher's Drive.
+- **Every computer stays in step.** Opening Today (or coming back to its tab) brings in what another computer saved. The newer copy of each set and class list wins. A set or class deleted on one computer is deleted on the other, because deletions are remembered for 120 days. The first time a new computer connects, it asks **Bring in your work?**
+- **Restore from Drive…** picks any of the last saved days. **Stop** disconnects this computer. The backups stay in Drive; the teacher deletes them in Drive → Settings → Manage apps.
+- **Where things live.**
+  - The browser talks to Drive directly.
+  - The server only does the two steps that need the app's client secret: swapping the sign-in code for tokens, and swapping the refresh token for a one-hour access token. It stores neither.
+  - The refresh token stays in the teacher's browser (`do_drive_rt`).
+  - Student names go only to the teacher's own Google account, the district's own storage.
+- Code: `public/drive.js` (client), `public/drive-done.html` (the end of the sign-in popup), and the "Google Drive backup" section of `server.js`. Deletions are tracked by `goneMark` in `tcommon.js`.
+
+### Google Drive backup: setting it up (once, about 20 minutes)
+1. Go to https://console.cloud.google.com and make a project (for example *Draw It Out*). If you can, sign in with your **school Google account**. With it you can choose *Internal* in step 3, which means only district accounts can use it and Google does not need to review the app.
+2. In **APIs & Services → Library**, turn on the **Google Drive API**.
+3. In **Google Auth Platform**, set up branding with the app name and your email. For **Audience**:
+   - *Internal* if offered.
+   - Otherwise *External*, then press **Publish app**. While an External app is in *Testing*, Google signs everyone out after 7 days.
+4. Under **Data access**, add the scopes `.../auth/drive.appdata`, `openid` and `email`. Google lists `drive.appdata` with the narrow scopes it recommends; check what the console says about it here. A sensitive or restricted scope would mean more review.
+5. Under **Clients**, choose **Create client → Web application**. Add an **Authorized redirect URI**: `https://YOUR-SITE/api/drive/back` (for example `https://draw-it-out.onrender.com/api/drive/back`).
+6. On Render (Environment), set:
+   - `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, from step 5.
+   - `PUBLIC_URL`, for example `https://draw-it-out.onrender.com`. It must match the redirect URI exactly.
+7. If your district limits third-party apps, a Google Workspace admin allows the app in **Admin console → Security → API controls → App access control**, using the client ID.
+
+Until both variables are set, the Drive row does not appear, and nothing else changes.
 
 ## Translations for multilingual learners
 - **You write the translations; the app never calls a translation service.** A question can carry its own words in up to 12 languages (Spanish, Arabic, Haitian Creole, French, Somali, Vietnamese, Chinese, Portuguese, Bengali, Hindi, Urdu, Persian, Pashto, Nepali, Burmese, Swahili, Amharic, Russian, Ukrainian, Korean, Filipino): the question text, each Sort lane and card, and each piece label.

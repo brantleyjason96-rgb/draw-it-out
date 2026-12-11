@@ -17,15 +17,15 @@ const TS = (() => {
     try { const j = JSON.stringify(st); if (j.length < 1.5e6) sessionStorage[SK(test.id)] = j; } catch {}
   }
   const forget = () => { try { Object.keys(sessionStorage).filter(k => k.startsWith('do_ta_')).forEach(k => sessionStorage.removeItem(k)); } catch {} };
-  const t = s => LANG.t(s);
+  const t = (s, v) => LANG.t(s, v); // every word here goes through the table in i18n.js
   const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const num = n => String(Math.round(n * 100) / 100);
 
   function ensure() {
     if (bar) return;
-    bar = mk('div'); bar.id = 'tbar'; bar.hidden = true; bar.setAttribute('role', 'navigation'); bar.setAttribute('aria-label', 'Test questions');
+    bar = mk('div'); bar.id = 'tbar'; bar.hidden = true; bar.setAttribute('role', 'navigation'); bar.setAttribute('aria-label', t('Test questions'));
     $('#qbox').after(bar);
-    ov = mk('div'); ov.id = 'tov'; ov.hidden = true; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); document.body.append(ov);
+    ov = mk('div'); ov.id = 'tov'; ov.hidden = true; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-labelledby', 'tovh'); document.body.append(ov);
     ov.addEventListener('keydown', e => { if (e.key === 'Escape' && confirming) { confirming = false; render(); } });
   }
   const go = i => { if (test && !test.done && i >= 0 && i < test.n && i !== test.cur) { capture(); send({ t: 'tgo', i }); } };
@@ -37,14 +37,14 @@ const TS = (() => {
     const list = mk('div', 'tqs');
     for (let i = 0; i < test.n; i++) {
       const b = mk('button', 'tq' + (i === test.cur ? ' on' : '') + (test.answered[i] ? ' ans' : ''), String(i + 1)); b.type = 'button';
-      b.setAttribute('aria-label', t('Question') + ' ' + (i + 1) + ' / ' + test.n + (test.answered[i] ? ', ' + t('answered') : ''));
+      b.setAttribute('aria-label', t(test.answered[i] ? 'Question {n} of {m}, answered' : 'Question {n} of {m}', { n: i + 1, m: test.n }));
       if (i === test.cur) b.setAttribute('aria-current', 'step');
       b.onclick = () => go(i); list.append(b);
     }
     const hand = mk('button', 'btn thand', t('Hand in')); hand.type = 'button'; hand.id = 'thand';
     hand.onclick = () => { opener = hand; confirming = true; render(); };
     const pts = test.qs[test.cur] ? test.qs[test.cur].pts : 0;
-    const pp = mk('span', 'tpts', num(pts) + ' ' + t(pts === 1 ? 'point' : 'points'));
+    const pp = mk('span', 'tpts', t(pts === 1 ? '{n} point' : '{n} points', { n: num(pts) }));
     bar.append(prev, list, next, pp, hand);
     const on = list.querySelector('.on'); if (on && on.scrollIntoView) on.scrollIntoView({ inline: 'nearest', block: 'nearest' });
   }
@@ -55,7 +55,7 @@ const TS = (() => {
     if (confirming) {
       const left = test.answered.filter(a => !a).length;
       const h = mk('h2', null, t('Hand in your test?')); h.tabIndex = -1; h.id = 'tovh';
-      c.append(h, mk('p', null, left ? left + ' ' + t(left === 1 ? 'question has no answer yet.' : 'questions have no answer yet.') : t('You answered every question.')), mk('p', 'tsm', t('You cannot change your answers after you hand in.')));
+      c.append(h, mk('p', null, left ? t(left === 1 ? '{n} question has no answer yet.' : '{n} questions have no answer yet.', { n: left }) : t('You answered every question.')), mk('p', 'tsm', t('You cannot change your answers after you hand in.')));
       const row = mk('div', 'trow');
       const keep = mk('button', 'btn ghost', t('Keep working')); keep.type = 'button'; keep.onclick = () => { confirming = false; render(); };
       const ok = mk('button', 'btn', t('Hand in')); ok.type = 'button'; ok.onclick = () => { ok.disabled = true; send({ t: 'tdone' }); };
@@ -63,7 +63,7 @@ const TS = (() => {
     } else {
       const h = mk('h2', null, t('Your test is handed in.')); h.tabIndex = -1; h.id = 'tovh'; c.append(h);
       if (test.score) {
-        const s = mk('div', 'tscore'); s.append(mk('b', null, num(test.score.pts)), mk('span', null, ' / ' + num(test.score.of) + ' ' + t('points')));
+        const s = mk('div', 'tscore'); s.append(mk('b', null, num(test.score.pts)), mk('span', null, ' / ' + t('{n} points', { n: num(test.score.of) })));
         c.append(mk('p', 'tsm', t('Your score')), s);
       } else if (test.waiting) c.append(mk('p', null, t('Your teacher is still grading your drawing. Your score will show here when it is ready.')), mk('p', 'tsm', t('Keep this page open.')));
       else c.append(mk('p', null, t('Your teacher has your test.')));
@@ -104,6 +104,8 @@ const TS = (() => {
       } else if (m.tclosed) forget(); // the teacher closed the test on purpose (a restarted server also says "no test", and must not wipe this copy)
       render();
     },
+    // a new language: the strip and the card are written again in it (focus stays where it is)
+    relang() { if (!test || !bar) return; renderBar(); if (!ov.hidden) { const f = document.activeElement && document.activeElement.id === 'tovh'; card(); if (f) { const h = $('#tovh'); h && h.focus(); } } },
     msg(m) { if (m.t !== 'tview' && m.t !== 'tdone') return false; test = m.test; if (m.t === 'tdone') capture(true); render(); return true; },
     active: () => !!test
   };

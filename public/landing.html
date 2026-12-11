@@ -144,7 +144,7 @@ footer nav a{display:inline-block;padding:12px 0;font-weight:600}
     <li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Question tags are for you. They are never sent to the server, to students or to the projector.</span></li>
    </ul>
   </div>
-  <div class="note"><h3>Check with your school</h3><p>Every school has its own approval process. Please check with your school’s data-privacy contact before using any tool with students.</p></div>
+  <div class="note"><h3>Check with your school</h3><p>Every school has its own approval process. Please check with your school’s data-privacy contact before using any tool with students.</p><p><a href="/privacy">Print the privacy sheet for your school</a></p></div>
  </section>
 
  <h2 class="sec" id="nethead">Can my school network run this?</h2>
@@ -163,7 +163,7 @@ footer nav a{display:inline-block;padding:12px 0;font-weight:600}
 <footer>
  <div class="wrap">
   <a class="logo" href="/start" aria-label="Draw It Out"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#1e3a8a"/><path d="M9 22.5c3-8 6-11 9-9s-1 7 5 2.5" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="23" cy="9" r="2.4" fill="#fbbf24"/></svg>Draw It Out</a>
-  <nav aria-label="Footer"><a href="/class?demo=1">Try the demo</a><a href="/">Join a class</a><a href="/teacher">Start a class</a></nav>
+  <nav aria-label="Footer"><a href="/class?demo=1">Try the demo</a><a href="/">Join a class</a><a href="/teacher">Start a class</a><a href="/privacy">Privacy sheet</a></nav>
  </div>
 </footer>
 <script>
@@ -195,6 +195,7 @@ footer nav a{display:inline-block;padding:12px 0;font-weight:600}
     else show('bad', ['The page loaded, but the live connection did not work' + (r.why === 'timeout' ? ' (it timed out)' : '') + '.', 'Draw It Out needs WebSocket connections to ' + host + ' (wss, port 443). Ask your IT team to allow them, and send them this address.']);
     btn.disabled = false;
   };
+  if (new URLSearchParams(location.search).has('nettest')) btn.click(); // from Today's "Test this network"
 })();
 </script>
 </body>

@@ -265,6 +265,7 @@ body{min-height:100vh;display:flex;flex-direction:column}
 <script src="/common.js"></script>
 <script src="/sortkit.js"></script>
 <script src="/tcommon.js"></script>
+<script src="/drive.js"></script>
 <script src="/aibuild.js"></script>
 <script src="/sortedit.js"></script>
 <script src="/modeledit.js"></script>
@@ -278,6 +279,8 @@ $('#back').href = backUrl; $('#backt').textContent = classCode ? ((periodOf(clas
 const saveSet = () => { touchSet(set); return persistSets(); }; // every change made here stamps the set's "edited" date
 $('#sendnow').hidden = !classCode;
 
+// another tab changed the sets: keep a question being typed; otherwise show what is saved now
+onSetsChanged = () => { if (!set || !setById(set.id)) return; if (sel >= set.questions.length) sel = -1; if (dirty) { renderList(); renderStatus(); } else pick(sel, true); };
 loadSets().then(() => {
   set = setById(sp.get('id'));
   if (!set) return (location.href = backUrl);
@@ -519,7 +522,6 @@ ME.mount({
 
 // ---- translations: what students who read another language see, written by you (or pasted back from an AI tool) ----
 // draft.tr = { es: { q:'<html>', lanes:{ A:'…' }, cards:{ 1:'…' }, pieces:{ 1:'…' } } }. They never touch the answer key: they are matched by id.
-const escHtml = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 // everything on this question a student reads, in the order they meet it
 function trFields() {
   const f = [{ k: 'q', label: 'Question', en: clean(draft.question), html: true }];
@@ -537,6 +539,21 @@ const trSet = (code, f, v) => {
   markDirty();
 };
 const trBlank = code => trFields().filter(f => !String(trGet(code, f)).trim() || (f.k === 'q' && !plain(trGet(code, f)).trim())).length;
+// Adds translations from `from` (a saved question's tr) into draft `d`, field by field; a field already filled in the draft is kept.
+function mergeTr(d, from) {
+  if (!from || typeof from !== 'object') return;
+  const has = v => typeof v === 'string' && !!plain(v).trim();
+  d.tr = d.tr || {};
+  Object.keys(from).forEach(code => {
+    const src = from[code]; if (!src || typeof src !== 'object') return;
+    const e = d.tr[code] = d.tr[code] || {};
+    if (has(src.q) && !has(e.q)) e.q = src.q;
+    ['lanes', 'cards', 'pieces'].forEach(k => {
+      if (!src[k] || typeof src[k] !== 'object') return;
+      Object.keys(src[k]).forEach(id => { if (has(src[k][id]) && !(e[k] && has(e[k][id]))) { e[k] = e[k] || {}; e[k][id] = src[k][id]; } });
+    });
+  });
+}
 function renderTr() {
   const langs = SK.LANGS.filter(l => draft.tr && draft.tr[l.code]).map(l => l.code), box = $('#trbody');
   $('#trsum').textContent = langs.length ? langs.map(c => SK.lang(c).en).join(', ') : 'for multilingual learners';
@@ -630,7 +647,14 @@ $('#manage').onclick = e => {
   });
   add('Translate this set with AI…', async () => {
     if (dirty && !await ask('The prompt is made from what is saved. Unsaved changes to the question you are editing are left out.', { title: 'Translate without the unsaved changes?', ok: 'Continue', cancel: 'Stay and keep editing' })) return;
-    AIB.translateSet(set, () => { saveSet(); const keep = dirty; if (sel >= 0 && set.questions[sel] && !keep) { draft = JSON.parse(JSON.stringify(set.questions[sel])); loadDraft(); } renderAll(); });
+    AIB.translateSet(set, () => {
+      saveSet();
+      if (sel >= 0 && set.questions[sel]) {
+        if (!dirty) { draft = JSON.parse(JSON.stringify(set.questions[sel])); loadDraft(); }
+        else mergeTr(draft, set.questions[sel].tr); // keep the unsaved draft, add the new translations to it (what the teacher typed in the draft wins)
+      }
+      renderAll();
+    });
   });
   add('Export this set as a file', () => exportSets([set]));
   add('Delete this set', () => deleteSetDialog(set, () => { dirty = false; location.href = backUrl; }), 'danger');

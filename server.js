@@ -11,7 +11,7 @@ const PORT = process.env.PORT || 3000;
 const PUB = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
 const MAX_STU = 60, MAX_ROOMS = +process.env.MAX_ROOMS || 200;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml' };
-const ROUTES = { '/': 'index.html', '/teacher': 'teacher.html', '/class': 'class.html', '/sets': 'sets.html', '/tests': 'tests.html', '/gradebook': 'gradebook.html', '/projector': 'projector.html', '/start': 'landing.html', '/join': 'index.html', '/favicon.ico': 'favicon.svg' };
+const ROUTES = { '/': 'index.html', '/teacher': 'teacher.html', '/class': 'class.html', '/sets': 'sets.html', '/tests': 'tests.html', '/gradebook': 'gradebook.html', '/projector': 'projector.html', '/start': 'landing.html', '/join': 'index.html', '/drive-done': 'drive-done.html', '/privacy': 'privacy.html', '/favicon.ico': 'favicon.svg' };
 
 // ---- static files ----
 // Text files are compressed once (gzip) and kept in memory with an ETag, so a repeat load on school wifi is a tiny 304 reply.
@@ -38,10 +38,10 @@ function loadStatic(f, cb) {
 // attributes). Images may be this site, data: (photos, the QR code) or blob: (a photo being resized). The only network connection
 // the page may open is back to this site, including the WebSocket. Nothing may frame these pages.
 const inlineScriptHashes = html => [...html.matchAll(/<script(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script>/gi)].map(m => "'sha256-" + createHash('sha256').update(m[1]).digest('base64') + "'");
-const cspFor = (hashes, host) => {
+const cspFor = (hashes, host) => { // (connect-src also allows Google's Drive API when Drive backup is set up)
   const h = typeof host === 'string' && /^[A-Za-z0-9.\-:\[\]]{1,100}$/.test(host) ? host : ''; // the Host header is only used when it looks like a host name
   return ["default-src 'self'", "script-src 'self' " + (hashes || []).join(' '), "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:", "font-src 'self'",
-    "connect-src 'self'" + (h ? ' ws://' + h + ' wss://' + h : ''), "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'"].join('; ');
+    "connect-src 'self'" + (h ? ' ws://' + h + ' wss://' + h : '') + (driveOn() ? ' ' + G.api : ''), "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'"].join('; ');
 };
 const secure = (req, res) => {
   res.setHeader('X-Frame-Options', 'DENY'); // (frame-ancestors in the CSP says the same for newer browsers)
@@ -52,7 +52,10 @@ const matchEtag = (hdr, tag) => !!hdr && (hdr.trim() === '*' || hdr.split(',').s
 const CACHE = { '.woff2': 'public, max-age=604800', '.svg': 'public, max-age=86400' }; // everything else is revalidated each time (cheap with the ETag)
 const server = http.createServer((req, res) => {
   let p; try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.statusCode = 400; return res.end('Bad request'); }
+  if (p.includes('\0')) { res.statusCode = 400; return res.end('Bad request'); } // fs would throw and the request would hang
   if (p === '/healthz') { res.setHeader('Cache-Control', 'no-store'); return res.end(req.method === 'HEAD' ? undefined : 'ok'); } // for an uptime monitor
+  if (p.startsWith('/api/move/')) return moveRoute(req, res, p.slice(10));
+  if (p.startsWith('/api/drive/')) return driveRoute(req, res, p.slice(11), new URL(req.url, 'http://x').searchParams);
   // /Teacher, /teacher/ and /join all work: page names ignore capitals and a trailing slash
   const route = ROUTES[p] || ROUTES[(p.length > 1 ? p.replace(/\/+$/, '') : p).toLowerCase()];
   const f = path.join(PUB, route || p);
@@ -83,6 +86,124 @@ const server = http.createServer((req, res) => {
     res.end(req.method === 'HEAD' ? undefined : body);
   });
 });
+
+// ---- moving a teacher's data to another computer ----
+// The teacher's browser encrypts a full backup with a key made from a one-time code (WebCrypto, AES-GCM), and sends only the
+// ciphertext here, filed under a hash of that code. The server never sees the code, so it cannot read the names inside.
+// The other computer types the code, fetches the ciphertext once (it is deleted on the first read) and decrypts it.
+// Held in memory for 15 minutes; a restart loses it, and the teacher just makes a new code.
+const MOVE_MS = 15 * 60e3, MOVE_MAX = +process.env.MOVE_MAX_BYTES || 12e6, MOVE_SLOTS = 25, MOVE_PER_IP = 3, MOVE_MISSES = 30;
+const moves = new Map(), moveMiss = new Map(); // id -> { buf, at, ip };  ip -> { n, at } wrong codes tried
+function moveRoute(req, res, id) {
+  res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Content-Type-Options', 'nosniff');
+  const end = (s, m) => { res.statusCode = s; res.setHeader('Content-Type', 'text/plain; charset=utf-8'); res.end(m); };
+  if (!/^[a-f0-9]{64}$/.test(id)) return end(404, 'Not found');
+  const now = Date.now(), ip = ipOf(req);
+  moves.forEach((v, k) => { if (now - v.at > MOVE_MS) moves.delete(k); });
+  moveMiss.forEach((v, k) => { if (now - v.at > MOVE_MS) moveMiss.delete(k); });
+  if (req.method === 'GET') {
+    const miss = moveMiss.get(ip);
+    if (miss && miss.n >= MOVE_MISSES) return end(429, 'Too many wrong codes. Wait 15 minutes.');
+    const v = moves.get(id);
+    if (!v || !v.buf) { moveMiss.set(ip, { n: (miss ? miss.n : 0) + 1, at: now }); return end(404, 'Not found'); }
+    moves.delete(id); // one pickup only
+    res.setHeader('Content-Type', 'application/octet-stream'); res.setHeader('Content-Length', v.buf.length);
+    return res.end(v.buf);
+  }
+  if (req.method !== 'POST') return end(405, 'Method not allowed');
+  // a page on this site only: a POST from anywhere else could fill the slots
+  const origin = req.headers.origin; if (origin && origin.replace(/^https?:\/\//, '') !== req.headers.host) return end(403, 'Forbidden');
+  if (moves.has(id)) return end(409, 'Taken');
+  if (moves.size >= MOVE_SLOTS || [...moves.values()].filter(v => v.ip === ip).length >= MOVE_PER_IP) return end(503, 'Busy. Try again in a few minutes.');
+  if (+req.headers['content-length'] > MOVE_MAX) return end(413, 'Too big');
+  const slot = { buf: null, at: now, ip }; moves.set(id, slot); // the slot is held while the upload arrives, so the limits above count it
+  const parts = []; let size = 0, done = false;
+  const fail = (st, msg) => { done = true; if (moves.get(id) === slot) moves.delete(id); res.on('finish', () => req.destroy()); end(st, msg); };
+  req.on('data', c => { if (done) return; size += c.length; if (size > MOVE_MAX) fail(413, 'Too big'); else parts.push(c); });
+  req.on('end', () => {
+    if (done) return;
+    if (size < 29) return fail(400, 'Empty'); // at least the 12-byte IV, the 16-byte tag and one byte
+    done = true; slot.buf = Buffer.concat(parts); slot.at = Date.now(); end(201, 'ok');
+  });
+  req.on('error', () => { done = true; if (moves.get(id) === slot) moves.delete(id); });
+  req.setTimeout(60e3, () => fail(408, 'Too slow'));
+}
+
+// ---- Google Drive backup ----
+// Each teacher's backup goes into the hidden app folder of their OWN Google Drive (scope drive.appdata: this app sees only
+// its own files there, nothing else in their Drive). The browser talks to Drive directly. This server only does the two steps
+// that need the app's client secret: swapping the sign-in code for tokens, and swapping the long-lived refresh token for a
+// one-hour access token. It stores neither: the refresh token is kept in the teacher's browser.
+// Off unless GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set (README: "Google Drive backup: setting it up").
+const G = {
+  id: process.env.GOOGLE_CLIENT_ID || '', secret: process.env.GOOGLE_CLIENT_SECRET || '',
+  auth: process.env.GOOGLE_AUTH_URL || 'https://accounts.google.com/o/oauth2/v2/auth',
+  token: process.env.GOOGLE_TOKEN_URL || 'https://oauth2.googleapis.com/token',
+  revoke: process.env.GOOGLE_REVOKE_URL || 'https://oauth2.googleapis.com/revoke',
+  api: (process.env.GOOGLE_API_ORIGIN || 'https://www.googleapis.com').replace(/\/+$/, ''),
+};
+const driveOn = () => !!(G.id && G.secret);
+const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata openid email';
+const driveHits = new Map(); // ip -> { n, at }: token swaps per address, 10 minutes
+function siteOrigin(req) {
+  if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL.replace(/\/+$/, '');
+  const xf = process.env.TRUST_PROXY && String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+  return ((xf === 'https' || req.socket.encrypted) ? 'https' : 'http') + '://' + req.headers.host;
+}
+async function googleToken(params) {
+  const r = await fetch(G.token, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: G.id, client_secret: G.secret, ...params }), signal: AbortSignal.timeout(15000) });
+  let j = {}; try { j = await r.json(); } catch {}
+  return { ok: r.ok, j };
+}
+const emailOf = idt => { try { const e = JSON.parse(Buffer.from(String(idt).split('.')[1], 'base64url').toString()).email; return typeof e === 'string' && e.length <= 120 ? e : ''; } catch { return ''; } };
+function readJson(req, max, cb) {
+  const parts = []; let size = 0, bad = false;
+  req.on('data', c => { size += c.length; if (size > max) { bad = true; req.destroy(); } else parts.push(c); });
+  req.on('end', () => { if (bad) return; let j = null; try { j = JSON.parse(Buffer.concat(parts).toString()); } catch {} cb(j); });
+  req.on('error', () => {});
+}
+function driveRoute(req, res, what, qs) {
+  res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'no-referrer');
+  const json = (st, o) => { res.statusCode = st; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(o)); };
+  const back = frag => { res.statusCode = 302; res.setHeader('Location', '/drive-done#' + new URLSearchParams(frag)); res.end(); }; // the tokens ride in the #fragment, which is never sent to a server or logged
+  if (what === 'config') return json(200, { on: driveOn(), api: driveOn() ? G.api : null });
+  if (!driveOn()) return json(404, { error: 'Drive backup is not set up on this server.' });
+  const state = String(qs.get('s') || qs.get('state') || '');
+  if (what === 'start' && req.method === 'GET') { // the popup starts here and goes to Google's sign-in
+    if (!/^[A-Za-z0-9]{16,64}$/.test(state)) return json(400, { error: 'bad state' });
+    const u = new URL(G.auth);
+    Object.entries({ client_id: G.id, redirect_uri: siteOrigin(req) + '/api/drive/back', response_type: 'code', scope: DRIVE_SCOPE, access_type: 'offline', prompt: 'consent', state }).forEach(([k, v]) => u.searchParams.set(k, v));
+    res.statusCode = 302; res.setHeader('Location', u.toString()); return res.end();
+  }
+  if (what === 'back' && req.method === 'GET') { // Google sends the popup back here with a one-time code
+    if (!/^[A-Za-z0-9]{16,64}$/.test(state)) return json(400, { error: 'bad state' });
+    if (qs.get('error') || !qs.get('code')) return back({ s: state, err: qs.get('error') === 'access_denied' ? 'You said no to Google Drive.' : 'Google did not sign you in.' });
+    googleToken({ code: qs.get('code'), redirect_uri: siteOrigin(req) + '/api/drive/back', grant_type: 'authorization_code' }).then(({ ok, j }) => {
+      if (!ok || !j.access_token || !j.refresh_token) return back({ s: state, err: 'Google did not finish signing you in. Try again.' });
+      if (!String(j.scope || '').includes('drive.appdata')) return back({ s: state, err: 'Tick the box that lets Draw It Out use its own Google Drive folder, then try again.' });
+      back({ s: state, rt: j.refresh_token, at: j.access_token, exp: String(Date.now() + (Number(j.expires_in) || 3600) * 1000), em: emailOf(j.id_token) });
+    }, () => back({ s: state, err: 'Could not reach Google. Try again.' }));
+    return;
+  }
+  if ((what === 'token' || what === 'revoke') && req.method === 'POST') {
+    const origin = req.headers.origin; if (origin && origin.replace(/^https?:\/\//, '') !== req.headers.host) return json(403, { error: 'Forbidden' });
+    const ip = ipOf(req), now = Date.now(), h = driveHits.get(ip);
+    const n = h && now - h.at < 600e3 ? h.n + 1 : 1; driveHits.set(ip, { n, at: n === 1 ? now : h.at });
+    if (driveHits.size > 5000) driveHits.clear();
+    if (n > 300) return json(429, { error: 'Too many requests. Wait a few minutes.' }); // a whole school shares one address
+    return readJson(req, 4096, async b => {
+      const rt = b && typeof b.rt === 'string' && b.rt.length >= 10 && b.rt.length <= 512 ? b.rt : '';
+      if (!rt) return json(400, { error: 'bad request' });
+      try {
+        if (what === 'revoke') { await fetch(G.revoke, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: rt }), signal: AbortSignal.timeout(15000) }).catch(() => {}); return json(200, { ok: true }); }
+        const { ok, j } = await googleToken({ refresh_token: rt, grant_type: 'refresh_token' });
+        if (!ok) return json(j.error === 'invalid_grant' ? 401 : 502, { error: j.error === 'invalid_grant' ? 'gone' : 'Google did not answer. Try again later.' });
+        json(200, { at: j.access_token, exp: Date.now() + (Number(j.expires_in) || 3600) * 1000 });
+      } catch { json(502, { error: 'Could not reach Google.' }); }
+    });
+  }
+  return json(404, { error: 'Not found' });
+}
 
 // ---- rooms: all state in memory (ponytail: lost on restart; add a DB only if that hurts) ----
 const rooms = new Map();
@@ -122,7 +243,10 @@ function cleanObj(o, d) {
   }
   return null;
 }
-const cleanList = (a, d) => (Array.isArray(a) ? a.slice(0, MAX_OBJS).map(o => cleanObj(o, d)).filter(Boolean) : []);
+// every drawing has a budget of points in all, so one page cannot fill the server's memory (a full page of handwriting is well under it)
+const MAX_TOTAL_PTS = +process.env.MAX_TOTAL_PTS || 60000;
+const ptsIn = objs => objs.reduce((n, o) => n + (o.pts ? o.pts.length : 2), 0);
+const cleanList = (a, d) => { let n = 0; return (Array.isArray(a) ? a.slice(0, MAX_OBJS).map(o => cleanObj(o, d)).filter(Boolean) : []).filter(o => (n += o.pts ? o.pts.length : 2) <= MAX_TOTAL_PTS); };
 // Questions may carry <b> <i> <u> <br> and nothing else; any other tag is stripped, stray < > are escaped.
 function cleanHtml(s) {
   return String(s || '').slice(0, 2000).split(/(<[^>]*>)/).map(tok => {
@@ -135,7 +259,7 @@ function cleanHtml(s) {
 }
 const BGS = ['graph', 'lined', 'blank', 'photo', 'orbit', 'rings', 'phases', 'plates']; // the last four are drawn diagrams (public/common.js)
 function cleanQ(q = {}) {
-  const img = typeof q.img === 'string' && q.img.startsWith('data:image/jpeg;base64,') && q.img.length < 4e6 ? q.img : null;
+  const img = typeof q.img === 'string' && q.img.length < 4e6 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(q.img) ? q.img : null;
   let bg = BGS.includes(q.bg) ? q.bg : 'graph';
   if (bg === 'photo' && !img) bg = 'blank';
   return { question: cleanHtml(q.question), bg, img };
@@ -210,8 +334,11 @@ function cleanModel(m) {
   });
   if (pieces.length < 2) return null;
   const spots = m.spots === 'shown' ? 'shown' : 'hidden', tol = isNum(m.tol) ? Math.round(Math.min(150, Math.max(20, m.tol))) : 60, atol = isNum(m.atol) ? Math.round(Math.min(90, Math.max(10, m.atol))) : 30;
-  if (spots === 'shown') pieces.forEach(p => { p.kx = pos[p.id].x; p.ky = pos[p.id].y; if (p.turn) p.ka = ka[p.id]; });
-  return { pub: { stage, spots, fb: m.fb === 'now' ? 'now' : 'reveal', pieces }, key: { pos, idea, tol, tols, ang: ka, atol } };
+  // "Show outlines": students see where pieces go as a shuffled list of plain shapes. Which piece belongs in which outline, and
+  // the answer angle of a turning piece, stay here (before, each piece carried its own spot, readable in the browser's tools).
+  const outlines = spots === 'shown' ? pieces.map(p => ({ x: pos[p.id].x, y: pos[p.id].y, art: p.art === 'card' || p.art === 'img' ? p.art : 'round', ...(isNum(p.s) ? { s: p.s } : {}), ...(isNum(p.ar) ? { ar: p.ar } : {}) }))
+    .map(o => [Math.random(), o]).sort((a, b) => a[0] - b[0]).map(x => x[1]) : undefined;
+  return { pub: { stage, spots, fb: m.fb === 'now' ? 'now' : 'reveal', pieces, ...(outlines ? { outlines } : {}) }, key: { pos, idea, tol, tols, ang: ka, atol } };
 }
 // ---- translations: the teacher's own words for students who read another language (a copy of SK.cleanTr in public/sortkit.js) ----
 // tr = { es: { q:'<html>', lanes:{ A:'…' }, cards:{ 1:'…' }, pieces:{ 1:'…' } }, … }. Display text only: it is matched to lanes, cards and pieces by
@@ -370,7 +497,11 @@ const stuView = s => ({ id: s.id, name: s.name, objs: s.objs, bw: s.bw, bh: s.bh
 // picks = the drawings on the projector (up to 3, side by side). spot is kept as the first pick for older screens.
 // what the marks have earned is for teacher screens only, like the marks themselves
 const hostStu = s => ({ ...stuView(s), mp: s.mp || 0 });
-const stateMsg = (r, host) => ({ t: 'state', mpts: host ? r.mpts : undefined, fresh: !r.qn && !r.restored, qat: r.qat, marks: host ? r.marks : undefined, timer: timerView(r), q: r.q, sk: host ? r.sk : undefined, revealed: !!r.revealed, sres: !!r.sres, simple: r.simple, spot: r.spot, picks: [...r.picks], hide: r.hide, board: r.board, frozen: !!r.frozen, phist: host ? r.phist : undefined, teams: r.teams, roster: pubRoster(r), scores: r.scores, cap: r.cap, students: [...r.students.values()].map(host ? hostStu : stuView) });
+// The projector's key: made from the teacher's own key, so the same teacher gets the same one after a server restart. Only the
+// teaching screen learns it (in its state) and passes it to the projector window it opens. Without it, a student who knows the
+// class code cannot open /projector and watch every classmate's work live.
+const projKey = (r, code) => createHash('sha256').update('projector|' + code + '|' + r.key).digest('hex').slice(0, 24);
+const stateMsg = (r, host) => ({ t: 'state', pk: host ? projKey(r, r.code) : undefined, mpts: host ? r.mpts : undefined, fresh: !r.qn && !r.restored, qat: r.qat, marks: host ? r.marks : undefined, timer: timerView(r), q: r.q, sk: host ? r.sk : undefined, revealed: !!r.revealed, sres: !!r.sres, simple: r.simple, spot: r.spot, picks: [...r.picks], hide: r.hide, board: r.board, frozen: !!r.frozen, phist: host ? r.phist : undefined, teams: r.teams, roster: pubRoster(r), scores: r.scores, cap: r.cap, students: [...r.students.values()].map(host ? hostStu : stuView) });
 // a point belongs to the team the student is on; if the student moves teams the point moves with them
 function fixAwards(r) {
   r.students.forEach(s => {
@@ -523,7 +654,7 @@ const ipOf = req => {
 const perIp = new Map();
 const newTok = () => randomUUID() + randomUUID();
 // Tests mode (self-paced scored tests): see testmode.js
-const tests = makeTests({ tx, live, toHosts, cleanQuestion, cleanObj, cleanList, cleanPlace, cleanPl, pieceRight, dm, cstr, isNum, joinedMsg, MAX_OBJS, MAX_PTS, randomUUID });
+const tests = makeTests({ tx, live, toHosts, cleanQuestion, cleanObj, cleanList, cleanPlace, cleanPl, pieceRight, dm, cstr, isNum, joinedMsg, MAX_OBJS, MAX_PTS, MAX_TOTAL_PTS, ptsIn, randomUUID });
 // teacher messages that only make sense for a live, one-question-at-a-time lesson: refused while a test exists
 const LIVE_ONLY = new Set(['q', 'restore', 'undoq', 'spot', 'timer', 'freeze', 'reveal', 'reopen', 'sres', 'mark']);
 
@@ -534,7 +665,7 @@ wss.on('connection', (ws, req) => {
   ws.on('pong', () => (ws.isAlive = true));
   ws.on('error', e => console.error('socket error:', e && e.message)); // e.g. a frame over maxPayload; the socket is closed, the process lives on
 
-  const ip = ipOf(req); ws.ip = ip;
+  const ip = ipOf(req);
   const n = (perIp.get(ip) || 0) + 1; perIp.set(ip, n);
   ws.on('close', () => { const k = (perIp.get(ip) || 1) - 1; if (k > 0) perIp.set(ip, k); else perIp.delete(ip); });
   if (n > MAX_PER_IP) { tx(ws, { t: 'err', m: 'Too many connections from this network. Try again in a minute.' }); return ws.close(); }
@@ -557,18 +688,20 @@ wss.on('connection', (ws, req) => {
       if (m.t === 'host') {
         const key = typeof m.key === 'string' && m.key.length >= 8 && m.key.length <= 80 ? m.key : '';
         if (!goodCode(code) || !key) return tx(ws, { t: 'err', m: 'Bad code' });
-        if (ws.hostCode && ws.hostCode !== code) return tx(ws, { t: 'err', m: 'This connection already runs another class.' }); // one hosted class per socket
+        if ((ws.hostCode && ws.hostCode !== code) || (room && room !== r)) return tx(ws, { t: 'err', m: 'This connection already runs another class.' }); // one class per socket
         if (!r) {
           if (rooms.size >= MAX_ROOMS) return tx(ws, { t: 'err', m: 'Server busy' });
-          r = { key, q: cleanQ(), sk: null, mpts: cleanMpts(), revealed: false, sres: false, simple: false, spot: null, picks: [], hide: true, board: false, frozen: false, fz: null, phist: [], teams: [], roster: [], scores: {}, cap: false, qn: 0, qat: 0, marks: {}, students: new Map(), watchers: new Set(), last: Date.now() };
+          r = { code, key, q: cleanQ(), sk: null, mpts: cleanMpts(), revealed: false, sres: false, simple: false, spot: null, picks: [], hide: true, board: false, frozen: false, fz: null, phist: [], teams: [], roster: [], scores: {}, cap: false, qn: 0, qat: 0, marks: {}, students: new Map(), watchers: new Set(), last: Date.now() };
           if (m.setup && typeof m.setup === 'object') applySetup(r, m.setup); // a new room starts from the teacher's saved teams and scores
           rooms.set(code, r);
         } else if (r.key !== key) return tx(ws, { t: 'err', m: 'That code is in use by another teacher. Pick a different one.' });
         role = 'host'; ws.hostCode = code;
       } else {
         if (!r) return tx(ws, { t: 'err', m: 'No class with that code yet' });
+        if (m.pk !== projKey(r, code)) return tx(ws, { t: 'err', m: 'Open the projector from the teaching screen (the Projector button).', nokey: true });
         role = 'watch';
       }
+      if (room && room !== r) return tx(ws, { t: 'err', m: 'This connection is already in another class.' }); // else it would keep hearing the first class with host rights
       room = r; ws.isHost = role === 'host'; r.watchers.add(ws);
       tx(ws, stateMsg(r, ws.isHost));
       if (ws.isHost) tests.hello(r, ws);
@@ -599,6 +732,7 @@ wss.on('connection', (ws, req) => {
     }
 
     if (m.t === 'join') {
+      if (role === 'host' || role === 'watch') return tx(ws, { t: 'err', m: 'This connection is already in a class.' });
       const r = rooms.get(cleanCode(m.code));
       if (!r) return tx(ws, { t: 'err', m: 'Class not found. Check the code.', nocls: true });
       // A page that is coming back from a refresh only rejoins on its own while a teacher is still in the class;
@@ -642,6 +776,7 @@ wss.on('connection', (ws, req) => {
       // the student's own copy is the source of truth, so a server restart or dropped connection loses nothing.
       // A freshly loaded page (have=false) with nothing drawn must not wipe the saved drawing; it gets it sent back instead.
       if (Array.isArray(m.objs) && (m.objs.length || m.have) && !r.picks.includes(s.id) && !r.test) s.objs = cleanList(m.objs, dm(s));
+      if (me && me !== s && me.ws === ws) { me.ws = null; if (room && room.students.get(me.id) === me) toWatchers(room, { t: 'live', id: me.id, on: false }); } // one student per connection: the earlier one lets go of its initials
       s.ws = ws; me = s; room = r; role = 'student';
       // `host` tells a page that is rejoining after a refresh whether a teacher is still in this class, so a student
       // whose lesson has ended is sent back to the join steps instead of sitting in a room nobody is running.
@@ -685,12 +820,13 @@ wss.on('connection', (ws, req) => {
       } else if (m.t === 'set') { // add a new object or replace one with the same id
         const o = cleanObj(m.o, dm(me)); if (!o) return;
         const i = me.objs.findIndex(x => x.id === o.id);
+        if (ptsIn(me.objs) - (i >= 0 ? ptsIn([me.objs[i]]) : 0) + ptsIn([o]) > MAX_TOTAL_PTS) return;
         if (i >= 0) me.objs[i] = o; else if (me.objs.length < MAX_OBJS) me.objs.push(o); else return;
         toWatchers(room, { t: 'set', id: me.id, o });
       } else if (m.t === 'pts') { // more points for a pen stroke that is still being drawn
         const o = me.objs.find(x => x.id === m.oid), p = Array.isArray(m.p) ? m.p.slice(0, 200).filter(p => pt(p, dm(me))) : [];
-        if (o && o.k === 'stroke' && p.length && o.pts.length + p.length <= MAX_PTS) { o.pts.push(...p.map(q => [q[0], q[1]])); toWatchers(room, { t: 'pts', id: me.id, oid: o.id, p }); }
-      } else if (m.t === 'del') { me.objs = me.objs.filter(x => x.id !== m.oid); toWatchers(room, { t: 'del', id: me.id, oid: m.oid }); }
+        if (o && o.k === 'stroke' && p.length && o.pts.length + p.length <= MAX_PTS && ptsIn(me.objs) + p.length <= MAX_TOTAL_PTS) { o.pts.push(...p.map(q => [q[0], q[1]])); toWatchers(room, { t: 'pts', id: me.id, oid: o.id, p }); }
+      } else if (m.t === 'del') { if (!Number.isInteger(m.oid) || !me.objs.some(x => x.id === m.oid)) return; me.objs = me.objs.filter(x => x.id !== m.oid); toWatchers(room, { t: 'del', id: me.id, oid: m.oid }); }
       else if (m.t === 'all') { me.objs = cleanList(m.objs, dm(me)); toWatchers(room, { t: 'all', id: me.id, objs: me.objs }); } // undo/redo/reorder
     } else if (role === 'host') {
       if (tests.hostMsg(room, ws, m)) return;
@@ -701,7 +837,7 @@ wss.on('connection', (ws, req) => {
         const nq = c.nq, nk = c.nk;
         // keep the question that is ending, with every student's work, for 15 seconds so the teacher can undo a misclick
         clearTimeout(room.undoT);
-        room.undo = { q: room.q, sk: room.sk, revealed: room.revealed, qn: room.qn, qat: room.qat, marks: { ...room.marks }, phist: room.phist.length, stu: new Map([...room.students].map(([id, s]) => [id, { objs: s.objs, sort: s.sort, pl: s.pl, done: s.done, aw: s.aw, mp: s.mp, mpt: s.mpt, pulse: s.pulse }])) };
+        room.undo = { q: room.q, sk: room.sk, revealed: room.revealed, qn: room.qn, qat: room.qat, marks: { ...room.marks }, phist: room.phist.slice(), scores: { ...room.scores }, stu: new Map([...room.students].map(([id, s]) => [id, { objs: s.objs, sort: s.sort, pl: s.pl, done: s.done, aw: s.aw, mp: s.mp, mpt: s.mpt, pulse: s.pulse }])) };
         room.undoT = setTimeout(() => { room.undo = null; }, UNDO_MS);
         snapshotPulse(room); // the colours for the question that just ended go in the report
         room.q = nq; room.sk = nk; room.revealed = false;
@@ -727,7 +863,8 @@ wss.on('connection', (ws, req) => {
       } else if (m.t === 'undoq') { // put back the question that was just replaced, with everyone's drawings
         const u = room.undo; if (!u) return tx(ws, { t: 'note', m: 'Too late to undo. Send the question again from the list.' });
         clearTimeout(room.undoT); room.undo = null;
-        room.q = u.q; room.sk = u.sk; room.revealed = u.revealed; room.qn = u.qn; room.qat = u.qat; room.marks = { ...u.marks }; room.phist.length = Math.min(room.phist.length, u.phist);
+        room.q = u.q; room.sk = u.sk; room.revealed = u.revealed; room.qn = u.qn; room.qat = u.qat; room.marks = { ...u.marks }; room.phist = u.phist; // (a copy: at the 40-entry cap, trimming by length would drop the wrong entry)
+        Object.keys(room.scores).forEach(t => { if (t in u.scores) room.scores[t] = u.scores[t]; }); // points given in those seconds go too, so scores match the marks and flags put back
         room.students.forEach((s, id) => { const o = u.stu.get(id); if (o) Object.assign(s, { objs: o.objs, sort: o.sort, pl: o.pl, done: o.done, aw: o.aw, mp: o.mp || 0, mpt: o.mpt || null, pulse: o.pulse }); });
         broadcastState(room); // teacher screen and projector rebuild from the room
         room.students.forEach(s => tx(s.ws, { ...joinedMsg(room, s), undo: true })); // each student page re-seeds from the server's copy
@@ -821,8 +958,8 @@ setInterval(() => {
   wss.clients.forEach(ws => { if (!ws.isAlive) return ws.terminate(); ws.isAlive = false; ws.ping(); });
   rooms.forEach((r, code) => {
     tests.sweep(r);
-    const live = r.watchers.size || [...r.students.values()].some(s => s.ws);
-    if (live) r.last = Date.now();
+    const busy = r.watchers.size || [...r.students.values()].some(live);
+    if (busy) r.last = Date.now();
     else if (Date.now() - r.last > (r.students.size ? ROOM_WITH_STUDENTS_MS : ROOM_EMPTY_MS)) { clearTimeout(r.fz); clearTimeout(r.undoT); clearTimeout(r.tm); clearTimeout(r.tpt); rooms.delete(code); }
   });
 }, SWEEP_MS);
