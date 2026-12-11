@@ -1890,6 +1890,8 @@ await test('tests: a test with only auto-scored questions starts, students get t
   const ts = await th.wait('tstate');
   assert.equal(ts.test.title, 'Rocks quiz'); assert.deepEqual(ts.test.qs.map(q => [q.kind, q.pts]), [['sort', 4], ['pieces', 3]]); assert.equal(ts.test.hasDraw, false);
   assert.equal(ts.students.length, 2);
+  assert.ok(ts.students.every(x => Array.isArray(x.ans) && x.ans.length === 2 && x.ans.every(a => a === false) && x.last === 0 && x.answered === 0), 'the monitor gets which questions are answered (booleans, never the answers) and when they last did anything');
+  assert.ok(!/"sort":|"objs":|"lane"/.test(JSON.stringify(ts.students)), 'no answers in the host progress summary');
   const j = await t1.wait('joined');
   assert.equal(j.undo, true); assert.equal(j.q.kind, 'sort'); assert.equal(j.test.n, 2); assert.equal(j.test.cur, 0); assert.equal(j.test.score, null);
   assert.ok(!('sk' in j) && j.q.sort.cards.every(c => !('lane' in c)), 'no answer key in the question');

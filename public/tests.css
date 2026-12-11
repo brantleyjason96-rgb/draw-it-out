@@ -81,3 +81,20 @@
 .tfoot{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 @media(max-width:700px){.tmain{padding:14px 12px 30px}.qp{grid-template-columns:auto 1fr auto}.qp .kchip{display:none}.gcards{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* live test monitor */
+.mtiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.mtile{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border:1px solid var(--line);border-top:5px solid var(--line2);border-radius:var(--r-lg);background:#fff}
+.mtile.good{border-top-color:var(--c-good)}.mtile.warn{border-top-color:var(--c-warn-fill)}
+.mtile b{font-family:var(--font-display);font-size:var(--fs-3xl);line-height:1.1}.mtile .ml{font-weight:800;font-size:var(--fs-sm);color:var(--c-ink-2)}.mtile small{color:var(--mut);font-size:var(--fs-sm)}
+.mwatch{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid var(--c-warn-line);border-left:5px solid var(--c-warn-fill);border-radius:var(--r-md);background:var(--c-warn-soft);color:var(--c-warn-strong)}
+.mwatch h3{margin:0 0 2px;font-size:var(--fs-md)}
+.mw{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:baseline}.mw.offline b::before,.mw.quiet b::before{content:'';display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--c-bad);margin-right:8px}
+.mh{margin:0 0 6px;font-size:var(--fs-lg)}
+.qstrip{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+.qs{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-md);background:#fff}.qs.slow{border-color:var(--c-warn-fill);box-shadow:inset 0 0 0 2px var(--c-warn-line)}
+.qs small{color:var(--mut)}
+.qs .kchip{align-self:flex-start}
+.qdots{display:flex;gap:5px;flex-wrap:wrap}.qd{width:16px;height:16px;border-radius:50%;border:2px solid var(--c-control);background:#fff;flex:none}.qd.on{background:var(--pri);border-color:var(--pri)}.qd.cur{box-shadow:0 0 0 3px #fff,0 0 0 5px var(--c-ink-2)}
+.mon .mr.offline,.mon .mr.quiet{background:var(--c-warn-soft)}
+.schip.bad{background:var(--c-bad-soft);color:var(--c-bad-strong)}

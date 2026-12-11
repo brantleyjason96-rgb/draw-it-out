@@ -70,7 +70,7 @@ export function makeTests(d) {
       test: { id: t.id, title: t.title, state: t.state, minutes: t.minutes, startedAt: t.startedAt, endsAt: t.endsAt, left: t.endsAt ? Math.max(0, t.endsAt - Date.now()) : null, showScores: t.showScores, released: t.released, hasDraw: !autoOnly(t), qs: t.qs.map(q => ({ kind: q.kind, pts: q.pts, text: plain(q.q.question).slice(0, 140) })) },
       students: [...r.students.values()].map(s => {
         const tot = totalOf(t, s);
-        return { id: s.id, name: s.name, rid: s.rid || null, live: live(s), cur: s.tcur || 0, answered: t.qs.filter((Q, i) => hasAnswer(Q, s.ta && s.ta[i])).length, done: !!s.tdone, doneAt: s.tdoneAt || 0, extra: s.tx || 0, pts: tot.per.map(p => p.pts), total: tot.pts, of: tot.of, graded: tot.graded };
+        return { id: s.id, name: s.name, rid: s.rid || null, live: live(s), cur: s.tcur || 0, answered: t.qs.filter((Q, i) => hasAnswer(Q, s.ta && s.ta[i])).length, ans: t.qs.map((Q, i) => hasAnswer(Q, s.ta && s.ta[i])), last: s.tlast || 0, done: !!s.tdone, doneAt: s.tdoneAt || 0, extra: s.tx || 0, pts: tot.per.map(p => p.pts), total: tot.pts, of: tot.of, graded: tot.graded };
       })
     };
   };
@@ -111,7 +111,7 @@ export function makeTests(d) {
     const i = s.tcur || 0, Q = t.qs[i], a = ans(s, i), was = hasAnswer(Q, a);
     if (m.t === 'tgo') {
       const j = m.i; if (!Number.isInteger(j) || j < 0 || j >= t.qs.length || j === i) return true;
-      s.tcur = j; tx(s.ws, joinedFor(r, s, { undo: true })); changed(r); return true;
+      s.tcur = j; s.tlast = Date.now(); tx(s.ws, joinedFor(r, s, { undo: true })); changed(r); return true;
     }
     if (m.t === 'tdone') { handIn(r, s); return true; }
     if (m.t === 'set') {
