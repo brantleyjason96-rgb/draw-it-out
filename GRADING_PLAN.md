@@ -1,88 +1,62 @@
-# Grading plan: grade after class, in fewer steps
+# Grading plan (this version): close the test, finish later from the Gradebook
 
-Status: **plan only, nothing built yet.** Builds on `ASSESSMENT_PLAN.md` (Tests mode and the Gradebook are already built).
+Status: **plan only, nothing built yet.** Mock-ups: `mockups/grading-b-gradebook-first.html` (clickable) and the canvas "Test and grading workflow" (also shows the option that was not chosen, concept A). Builds on `ASSESSMENT_PLAN.md`.
 
-Goal: give a test during the hour, go teach your next class, and grade the drawings later in the day (or the next morning) without losing anything and without remembering a sequence of buttons.
+## Decisions
+- Grading and finishing happen **on the same school computer** that ran the test.
+- Hosting stays on the **free plan** (sleeps after about 15 minutes idle; a restart empties every room).
+- **No drawing questions in this version.** Tests use Sort and Place It only, so every score is calculated automatically. Nothing is graded by hand.
+- The button keeps its name: **Close test**.
+- Layout is **concept B, Gradebook first**: Close test is the last thing done in class; everything after it is on the Gradebook, using the standard Gradebook table with **Entered** tick boxes. No one-student-at-a-time Skyward mode.
 
-## Why grading later does not work today
+## The problem that is left
+With no drawings, "grading later" means: add Part A, then type totals into Skyward. The risk is the **free server forgetting the test before the teacher's browser has the final scores.**
 
-Read from `testmode.js`, `public/tests.js`, `public/gradebook.js` and `server.js`:
+What the code does today (`public/tests.js`, `testmode.js`, `server.js`):
+- Scores are calculated on the server. The teacher's browser saves a record (to IndexedDB) each time the server sends an update, but **only while the Tests page is open and connected**.
+- If the laptop is closed, or the page is closed, before the test ends, the saved record is stale: students who handed in later (or whose time ran out on the server) show as not handed in, and the server forgets the room after 6 hours or any restart. Free hosting also sleeps and restarts.
+- Close test is optional, so nothing tells the teacher the final scores are safe.
 
-1. **Student answers exist only in the server's memory.** The teacher's browser saves totals, comments and (at Close) small JPEG pictures, but never the drawings themselves. The Grade questions screen asks the server for them (`tget`). So grading needs a live server room.
-2. **The server forgets.**
-   - A room is deleted 6 hours after the last person disconnected (`ROOM_WITH_STUDENTS_MS` in `server.js`). Close the laptop at 10:00 and the test is gone by 4:00.
-   - Any server restart (a deploy, or the free plan waking up) also empties it.
-   - The "restore after restart" path (`restoreTest` in `tests.js`) brings back the test **with no answers** (students' devices send theirs back only if they reconnect, and by afternoon they will not), loses scores already given, and gives up 3 hours after the time limit ends. A 9:00 test with a 45-minute limit stops being restorable at 12:45.
-3. **Close test is a cliff.** It saves lossy 720px JPEGs, deletes the server copy and ends the "grade one question across the class" screen. After that you can only change points one student at a time on a student's page in the Gradebook. Closing with unscored drawings is allowed (it only warns).
-4. **The path is long and split across two pages:** Start, End, Grade questions, Close (CSV downloads), open Gradebook, Import Part A, copy totals, type into Skyward, tick Entered. The Tests page also has a Results tab that repeats what the Gradebook shows.
-5. **Students leave before grading.** The server can only show a student their score while they are connected, so "scores appear when you finish grading" cannot reach anyone who grades in the afternoon.
+## What to build
 
-## The idea
+### 1. Make "saved on this computer" true, and say so
+- **End and Close test pull the final scores** from the server and save them before anything else happens. Close is not allowed to finish until the save is confirmed (it already waits for `flush`; extend it to wait for a final state update).
+- Show a clear status on the Tests page: **"Saved on this computer"** (with the time), or a warning "Waiting for the last scores. Keep this page open."
+- If the Tests page reconnects later and the server still has an ended test, **catch up automatically** and save.
+- If the server has forgotten the test, say plainly what was saved (the last state seen) and how many students it covers, instead of leaving the Gradebook to show "Not handed in" without explanation.
+- Free-plan help: keep the README's uptime-monitor advice (ping `/healthz` every 5 minutes during the school day) so the server does not sleep mid-test.
 
-**Class time collects. Grading is a separate job done from a full copy saved on your computer.**
+### 2. Close test (one step, then you are free)
+- The dialog says what happens: every score is saved on this computer, a CSV goes to Downloads, students go back to the class. Warns how many have not handed in (their answers so far count).
+- After closing, show how the class did: the average, and each question's class average with the weakest flagged (useful for reteaching, already available from the data).
+- The line "After this you can close the laptop. Part A and Skyward are on your Gradebook" points to the next place.
 
-When a test ends, the teacher page saves every student's answers (full-quality strokes, not pictures) to this browser. After that the server is not needed for anything. Grade whenever you like, even after a restart or a week later.
+### 3. Gradebook gets a to-do list per test
+- A card at the top of each hour: test closed and saved, **Add Part A** (optional), **Enter totals in Skyward** with "n of N entered", **Copy scores** and **Download CSV** buttons.
+- **Part A is optional.** If none is added, the total is Part B only. The to-do text says so. Totals stay blank until a needed part is in (existing rule: a missing part is never a zero).
+- The table, Entered tick boxes, the class average line, Copy scores and CSV already exist and stay as they are.
+- Part A import stays as built (match by email, review the ones to check).
 
-## Phases
+### 4. Take drawings out of this version (hide, do not delete)
+- Tests setup lists only Sort and Place It questions. A Draw question in a set shows "Draw questions are not in tests yet" and cannot be picked.
+- Hide the Grade questions tab, the scoring buttons and comments, the drawing capture at close, and the Drawings PDF/PNG buttons in the Gradebook. Leave the code in place, switched off, so it can return later.
+- Remove the **Results** tab from the Tests page (the Gradebook is the one place for totals); keep Past tests linking to the Gradebook.
+- Old tests that contain drawings still open in the Gradebook.
 
-### Phase 1: Save the answers to this computer (the foundation)
-- While a test is open, and again the moment it ends, the teacher page pulls each question's answers (`tget` already returns everything: drawings, points, right/total, board size) and stores them on the test's record in IndexedDB (`tests` store) as `answers`.
-- Save as students hand in, not only at End, so a crash mid-class loses little.
-- A clear status on the Tests page: **"Saved to this computer. You can close the laptop and grade later."** Shown only once every handed-in student's answers are saved.
-- Auto-scored questions (Sort, Place It) keep the points the server computed, so they never need the server again.
-- Back up everything must include `answers` (the backup validator `cleanTest` in `tcommon.js` has to accept the new field). Check backup file size with a realistic class (about 30 students, 4 drawings).
-- Decide whether the JPEG `draws` capture can be dropped: PDF and PNG export could render from the saved strokes instead, which also fixes the lossy quality.
+### 5. Tests and checks
+- Server tests: an ended test is still readable by the teacher page; a reconnecting teacher page receives the final state.
+- Browser check (Playwright): three fake students finish, End, close the teacher page before Close, reopen, confirm the saved record has everyone; then restart the server and confirm the Gradebook still shows the scores.
+- Close test refuses to finish until the save is confirmed (simulate a failed save).
+- Update the README Tests section and mark status in `ASSESSMENT_PLAN.md`.
 
-### Phase 2: One Grade screen that reads the saved copy
-- New page `/grade?test=ID` (reached from Gradebook and Past tests). It never talks to the server.
-- Reuse what works from `renderGrade` / `drawCard`: one question across the whole hour, unscored drawings first, 0 to N buttons, private comment.
-- Make it faster:
-  - Keyboard: number keys score and **jump to the next ungraded drawing**; arrow keys move.
-  - Progress always visible: "14 of 28 scored".
-  - A **Next ungraded** button and a "grade in student order" toggle.
-  - Scores save the instant you give them (to IndexedDB), so closing the tab mid-grade loses nothing.
-  - Cleared scores and comments re-total the student immediately.
-- Move the pure scoring and total logic (`qScore` / `totalOf` equivalents for saved data) into one plain file, `public/grading.js`, with tests in `test.js` (the same pattern as `mastery.js`).
-- The Gradebook student page edit (`edited` flag in `gradebook.js`) goes away: editing a score uses the same code and the same record.
-
-### Phase 3: A shorter path, one place
-The test becomes a four-step strip you can see on its card and in the Gradebook column:
-
-1. **Run** the test (Start, watch, End).
-2. **Grade** drawings (the Grade screen; "3 left" is a link straight to the next one).
-3. **Part A** (optional): import the Google file.
-4. **Skyward**: Copy scores, type, tick Entered.
-
-Changes to get there:
-- **Close test stops being a cliff.** After End, a single button, **Finish class part**, saves the copy, frees the server room and tells students the test is over. It does not block grading. The "N unscored drawings" warning goes away because unscored drawings are not lost.
-- **Remove the Results tab** from Tests; the Gradebook is the one place for totals. Past tests link to Grade or Gradebook.
-- **Gradebook "Grading: 1 left" becomes a link** into that exact drawing.
-- Keep the CSV copy and Back up nudge, but move the nudge to when grading is finished, which is when the data is worth protecting.
-- Part A import and Entered ticks stay as they are.
-
-### Phase 4: What students see (decision needed, see questions)
-Today, a student who handed in sees auto-scored questions immediately and drawings as "pending" until the teacher scores them. If grading happens after they leave, they never see the drawing scores.
-- **Recommended:** students see the auto-scored parts at hand-in and a line like "Your teacher will grade your drawings." Real scores reach them the usual way (Skyward, returned feedback). Remove the "Release scores" wording from the plan and README.
-- Alternative: build a later release (student opens the class again and sees a score). That needs the server to keep per-student scores for days, which breaks the "nothing about students is kept on the server" design. Not recommended.
-
-### Phase 5: Cleanup and hardening
-- `restoreTest` remains only to rescue a **test still running** after a server restart; grading no longer depends on it. Remove its 3-hour cutoff note from the docs.
-- Tests: save/restore round trip, grading entirely offline (server stopped), scoring with number keys moves to the next ungraded, totals match `testmode.js` for the same answers (one fixture checked against both), backup and restore keeps `answers`.
-- Browser check with Playwright: run a test with three fake students, End, stop the server, grade, confirm the Gradebook totals.
-- Update README (Tests section) and mark the status in `ASSESSMENT_PLAN.md`.
-
-## Order and size
-1 then 2 is the useful core (grade later works). 3 is mostly moving and deleting UI. 4 is a decision plus copy changes. 5 runs alongside.
-Rough effort: Phase 1 small, Phase 2 medium (mostly reusing `renderGrade`), Phase 3 small to medium.
+## Not in this version
+Drawing questions and grading them, grading on another computer or at home, a Skyward one-at-a-time mode, students seeing scores later (they already see their score at hand-in, since every question scores itself).
 
 ## Risks
-- **One browser holds everything.** If you grade on a different computer than the one that ran the test, the answers are not there. See question 1.
-- **Size.** Saving full strokes makes records bigger than JPEGs. Check IndexedDB size and backup file size on a real class before dropping `draws`.
-- **A student who is still working when you End** gets handed in with what they have (existing behavior); their answers must be saved after that final hand-in, not before.
-- **A restart during class** still needs the live-test rescue path; Phase 1 reduces the damage because answers already pulled are safe.
+- **Closing the laptop before the final scores arrive.** The status line and the Close test check are the safeguard; the browser test above covers it.
+- **Free hosting wakes slowly** (up to a minute). The Tests page already says so while connecting.
+- **One browser holds everything.** Back up everything after each test; the existing reminder stays.
 
-## Questions for you
-1. **Where will you grade?** The same school computer that ran the test, or at home on another device? If another device, we add a **Take-home grading file** (download after the test, open it on any computer, grade, and the finished scores come back to the Gradebook). That is a bigger piece of work.
-2. **Which Render plan is the live app on, free or starter?** The repo's `render.yaml` says starter. After Phase 1 it matters less for grading, but it still matters for a test that is running.
-3. **Do students need to see drawing scores or comments?** (Phase 4: recommended answer is no, they see auto-scored parts only.)
-4. **Is "Finish class part" acceptable wording**, or do you want to keep the name "Close test"?
+## Open questions
+1. Is a CSV downloaded at every Close test fine, or should it be optional?
+2. Should the Gradebook open straight to the newest test's to-do list, or to the table as it does now?
