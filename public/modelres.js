@@ -168,7 +168,7 @@ const MR = (() => {
   function exportCSV(c, D) {
     const head = ['Student', 'Team', 'Right', 'Out of'].concat(D.pieces.map(k => k.label));
     const rows = [head].concat(orderStudents(D).map(s => [s.name, s.team ? s.team.name : '', s.g.right, D.pieces.length].concat(D.pieces.map(k => !s.pl[k.id] ? '' : s.g.ok[k.id] ? '✓' : s.mix[k.id] === SK.TURN ? 'turned' : s.mix[k.id] != null ? 'on ' + nameOf(D, s.mix[k.id]) : 'wrong'))));
-    const a = el('a', { href: URL.createObjectURL(new Blob([SK.csv(rows)], { type: 'text/csv' })), download: 'pieces-results.csv' }); a.click();
+    saveFile(new Blob([SK.csv(rows)], { type: 'text/csv' }), 'pieces-results.csv');
     c.toast('Saved. Student names are in this file, so keep it private.');
   }
 

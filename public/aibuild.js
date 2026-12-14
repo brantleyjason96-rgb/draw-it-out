@@ -157,8 +157,8 @@ const AIB = (() => {
   }
 
   // ---- the dialog ----
-  let saved = {}; try { saved = JSON.parse(localStorage.do_aib || '{}'); } catch {}
-  const remember = o => { saved = { type: o.type, grade: o.grade, n: o.n, lang: o.lang, lanes: o.lanes, cards: o.cards, ideas: o.ideas, tr: o.tr }; try { localStorage.do_aib = JSON.stringify(saved); } catch {} };
+  let saved = {}; try { saved = JSON.parse(store.do_aib || '{}'); } catch {}
+  const remember = o => { saved = { type: o.type, grade: o.grade, n: o.n, lang: o.lang, lanes: o.lanes, cards: o.cards, ideas: o.ideas, tr: o.tr, trset: saved.trset }; try { store.do_aib = JSON.stringify(saved); } catch {} };
 
   function radios(name, legend, opts, value, onPick) {
     const fs = el('fieldset', { className: 'aibfs' }, el('legend', { textContent: legend }));
@@ -312,7 +312,7 @@ const AIB = (() => {
     const step = el('p', { className: 'aibstep', textContent: 'Step 1 of 2: copy the prompt' });
     const out = el('textarea', { id: 'trout', readOnly: true, rows: 8, className: 'aibout' }); out.setAttribute('aria-label', 'The prompt to copy');
     const note = el('span', { className: 'aibnote', role: 'status' });
-    const refresh = () => { out.value = codes.length ? buildTranslatePrompt(st, codes) : ''; note.textContent = ''; copy.disabled = !codes.length; next.disabled = !codes.length; saved.trset = codes; try { localStorage.do_aib = JSON.stringify({ ...saved, trset: codes }); } catch {} };
+    const refresh = () => { out.value = codes.length ? buildTranslatePrompt(st, codes) : ''; note.textContent = ''; copy.disabled = !codes.length; next.disabled = !codes.length; saved.trset = codes; try { store.do_aib = JSON.stringify({ ...saved, trset: codes }); } catch {} };
     const copy = el('button', { type: 'button', className: 'b pri', id: 'trcopy', textContent: 'Copy prompt' });
     copy.onclick = async () => { try { await navigator.clipboard.writeText(out.value); note.textContent = 'Copied. Paste it into your AI tool.'; } catch { showCopy('Copy the prompt', out.value); } };
     const next = el('button', { type: 'button', className: 'b', id: 'trnext', textContent: 'Next: paste the answer' });

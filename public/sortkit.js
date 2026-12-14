@@ -408,7 +408,7 @@ const SK = {
   },
   tier: p => (p >= 75 ? 'good' : p >= 55 ? 'mid' : 'bad'),
   tierWord: p => (p >= 75 ? 'Solid' : p >= 55 ? 'Close' : 'Reteach'),
-  csv(rows) { return '﻿' + rows.map(r => r.map(x => { x = String(x == null ? '' : x); if (/^[=+\-@]/.test(x)) x = "'" + x; return /[",\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; }).join(',')).join('\r\n'); },
+  csv(rows) { return '﻿' + rows.map(r => r.map(x => { x = String(x == null ? '' : x); if (/^[=+\-@\t\r]/.test(x)) x = "'" + x; return /[",\n\r]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; }).join(',')).join('\r\n'); },
 
   // a sticky note
   note(card, cls) { const d = document.createElement('div'); d.className = 'nc' + (cls ? ' ' + cls : ''); d.dataset.card = card.id; d.dir = 'auto'; d.textContent = card.text; return d; },

@@ -6,6 +6,12 @@ const DEMO = new URLSearchParams(location.search).has('demo');
 // Demo mode keeps everything in memory so trying it never changes a teacher's real saved data.
 const store = DEMO ? new Proxy({}, { get: (o, k) => (k === 'removeItem' ? x => delete o[x] : o[k]), set: (o, k, v) => ((o[k] = String(v)), true) }) : localStorage;
 
+// Something a teacher owns changed: Google Drive backup (drive.js, when connected) saves a copy soon after.
+const driveNudge = () => { if (!DEMO && window.DRIVE) window.DRIVE.soon(); };
+// What was deleted, and when ('s:' + set id, 'p:' + class code), so a sync with another computer does not bring it back. Kept 120 days.
+const goneAll = () => { let g = null; try { g = JSON.parse(store.do_gone || '{}'); } catch {} return g && typeof g === 'object' && !Array.isArray(g) ? g : {}; };
+function goneSave(g) { const old = Date.now() - 120 * 864e5; Object.keys(g).forEach(k => { if (!(Number.isFinite(g[k]) && g[k] > old) || k.length > 90) delete g[k]; }); try { store.do_gone = JSON.stringify(g); } catch {} }
+const goneMark = k => { const g = goneAll(); g[k] = Date.now(); goneSave(g); };
 const CH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const rnd = () => Array.from({ length: 4 }, () => CH[Math.random() * 32 | 0]).join('');
 const rid8 = () => Array.from({ length: 8 }, () => 'abcdefghjkmnpqrstuvwxyz23456789'[Math.random() * 31 | 0]).join('');
@@ -87,7 +93,7 @@ function dlgOpen({ title, text, input, buttons, cancel = null, focus, node }) {
     document.body.append(d); d.showModal();
     // a destructive confirm starts on the safe button, a text box on the box, everything else on the main button
     (focus === 'node' && node ? node.querySelector('input') : focus === 'input' && inp ? inp : safe || (inp && !input.readOnly ? inp : firstPri) || row.firstChild).focus();
-    if (inp) { if (input.readOnly) inp.select(); else inp.select(); }
+    if (inp) inp.select();
   });
 }
 const ask = (text, o = {}) => dlgOpen({ title: o.title, text, cancel: false, buttons: [{ label: o.cancel || 'Cancel', value: false, safe: !!o.danger }, { label: o.ok || 'OK', value: true, kind: o.danger ? 'danger' : 'pri' }] });
@@ -97,16 +103,21 @@ const tell = (text, o = {}) => dlgOpen({ title: o.title, text, buttons: [{ label
 const askTags = (title, value, o = {}) => { const box = tagInput({ value, label: o.label || 'Tags', id: 'dlgtags' }); return dlgOpen({ title, text: o.text, node: box, cancel: null, focus: 'node', buttons: [{ label: 'Cancel', value: null }, { label: o.ok || 'Save tags', kind: 'pri', fn: () => box.getTags() }] }); };
 const choose = (text, buttons, o = {}) => dlgOpen({ title: o.title, text, cancel: null, buttons });
 const showCopy = (label, text) => dlgOpen({ title: label, input: { label: 'Select the text and copy it', value: text, readOnly: true, multiline: true }, buttons: [{ label: 'Done', value: true, kind: 'pri' }] });
-const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); Object.assign(e, props); kids.forEach(k => e.append(k)); return e; };
+// props are element properties; 'aria-…', 'data-…' and 'role' keys become attributes (as properties they would be ignored, and a screen reader would hear nothing)
+const el = (tag, props = {}, ...kids) => {
+  const e = document.createElement(tag);
+  Object.entries(props).forEach(([k, v]) => { if (/^(aria-|data-)|^role$/.test(k)) { if (v != null && v !== false) e.setAttribute(k, v === true ? 'true' : String(v)); } else e[k] = v; });
+  kids.forEach(k => e.append(k)); return e;
+};
 
 // ---- class periods ----
 let periods; try { periods = JSON.parse(store.do_periods); } catch {}
 if (!Array.isArray(periods) || !periods.length) periods = [{ name: DEMO ? 'Demo class' : 'My class', code: store.do_tcode || rnd() }];
-const savePeriods = () => { store.do_periods = JSON.stringify(periods); };
+const savePeriods = () => { store.do_periods = JSON.stringify(periods); driveNudge(); };
 const periodOf = c => periods.find(p => p.code === c);
 function currentCode(want) { const p = periodOf(want) || periodOf(store.do_tcode) || periods[0]; store.do_tcode = p.code; savePeriods(); return p.code; }
 function newPeriod(name) { let c; do c = rnd(); while (periods.some(p => p.code === c)); periods.push({ name: String(name).slice(0, 40), code: c }); savePeriods(); return c; }
-function removePeriod(code) { lessonsDeleteFor(code); testsDeleteFor(code); periods = periods.filter(p => p.code !== code); store.removeItem('do_team_' + code); if (!periods.length) periods = [{ name: 'My class', code: rnd() }]; savePeriods(); store.do_tcode = periods[0].code; }
+function removePeriod(code) { goneMark('p:' + code); lessonsDeleteFor(code); testsDeleteFor(code); periods = periods.filter(p => p.code !== code); Object.keys(DEMO ? {} : localStorage).filter(k => /^do_[a-z]+_/.test(k) && k.endsWith('_' + code)).forEach(k => store.removeItem(k)); store.removeItem('do_team_' + code); if (!periods.length) periods = [{ name: 'My class', code: rnd() }]; savePeriods(); store.do_tcode = periods[0].code; }
 const hostKey = () => store.do_tkey || (store.do_tkey = crypto.randomUUID());
 
 // ---- teams, class list and scores, one set per class period ----
@@ -118,12 +129,18 @@ function loadTM(c) {
   if (!t || !Array.isArray(t.teams) || !Array.isArray(t.roster)) t = { teams: [], roster: [], cap: false, scores: {} };
   t.scores = t.scores || {}; t.mpts = cleanMp(t.mpts); return t;
 }
-const saveTM = (c, t) => { try { store[TKEY(c)] = JSON.stringify(t); } catch {} };
+// t.at is when this class's teams, class list or scores last really changed (a re-save of the same data keeps it), so a restore keeps the newer copy
+const saveTM = (c, t) => {
+  try {
+    const { at, ...body } = t, json = JSON.stringify(body); let prev = null; try { prev = JSON.parse(store[TKEY(c)]); } catch {}
+    const same = prev && (({ at: _, ...b }) => JSON.stringify(b))(prev) === json;
+    t.at = same && Number.isFinite(prev.at) ? prev.at : Date.now();
+    store[TKEY(c)] = JSON.stringify({ ...body, at: t.at }); if (!same) driveNudge();
+  } catch { saveFail(); } // storage full: say so, never lose a class list silently
+};
 const pubRoster = t => t.roster.map(e => ({ rid: e.rid, ini: e.ini, team: e.team }));
 const PRE = [['Granite', '🪨', '#475569'], ['Basalt', '🌋', '#b91c1c'], ['Quartz', '💎', '#0284c7'], ['Magma', '🔥', '#ea580c'], ['Glacier', '🧊', '#0891b2'], ['Fossil', '🦴', '#854d0e'], ['Geyser', '💧', '#1d4ed8'], ['Canyon', '🏜️', '#b45309']];
 const EMO = ['🪨', '🌋', '💎', '🔥', '🧊', '🦴', '💧', '🏜️', '🌊', '⛰️', '🌍', '⭐'];
-// The icon picker on the Teams tab. Any pasted emoji is accepted too; these are just the quick picks.
-const TEAM_ICONS = [...EMO, '🚀', '🧲', '⚡', '🌈', '🍀', '🦊', '🐙', '🦉', '🐝', '🦈', '🌵', '🌻', '🍎', '🍕', '🎈', '🎯', '🎨', '🎸', '⚽', '🏀', '🏆', '🥇', '🧩', '🔭', '🧪', '🧬', '📚', '✏️', '🛠️', '🧭', '🌙', '☀️', '🌪️', '🐉', '👾', '🤖'];
 const TEAM_COLORS = ['#475569', '#b91c1c', '#ea580c', '#b45309', '#854d0e', '#0E7C4A', '#0891b2', '#0284c7', '#1d4ed8', '#7c3aed', '#be185d', '#17212B'];
 const newTeam = (list, name) => {
   const i = list.length, p = PRE[i % PRE.length];
@@ -136,7 +153,7 @@ const cleanTM = t => {
   const teams = (Array.isArray(t.teams) ? t.teams : []).slice(0, 12).filter(x => x && /^[a-z0-9]{1,8}$/.test(x.id)).map(x => (ids.add(x.id), { id: x.id, name: str(x.name, 20) || 'Team', color: /^#[0-9a-fA-F]{6}$/.test(x.color) ? x.color : '#2563eb', emoji: str(x.emoji, 8) }));
   const roster = (Array.isArray(t.roster) ? t.roster : []).slice(0, 100).filter(x => x && /^[a-z0-9]{4,12}$/.test(x.rid)).map(x => ({ rid: x.rid, first: str(x.first, 40), last: str(x.last, 40), ini: str(x.ini, 6), team: ids.has(x.team) ? x.team : null, ...(cleanEmail(x.email) ? { email: cleanEmail(x.email) } : {}) }));
   const scores = {}; teams.forEach(x => (scores[x.id] = Number.isInteger(t.scores && t.scores[x.id]) ? Math.max(0, Math.min(9999, t.scores[x.id])) : 0));
-  return { teams, roster, cap: !!t.cap, scores, mpts: cleanMp(t.mpts) };
+  return { teams, roster, cap: !!t.cap, scores, mpts: cleanMp(t.mpts), ...(Number.isFinite(t.at) && t.at > 0 ? { at: t.at } : {}) };
 };
 // two students on one team can't share initials: JD, JD2, JD3...  Returns a list of "Name -> JD2" changes.
 function dedupeInitials(roster) {
@@ -191,10 +208,11 @@ function hostDo(code, msgs) {
 
 // ---- question sets (IndexedDB) ----
 let sets = [];
+let setsLoaded = false; // true once this browser's own sets are read: until then a backup would be missing them
 // ---- tags: what a question assesses (teacher-only; never sent to the server, students or the projector) ----
 // A tag is plain text. "rock cycle" and "Rock Cycle" are one tag; the spelling typed FIRST is the one shown, kept in tagLabels.
 // Each question has its own tags; each set can have tags too, and a question counts as carrying its set's tags plus its own.
-let tagLabels = {}; // key -> label
+let tagLabels = Object.create(null); // key -> label (no prototype, so a tag called "constructor" works)
 function canonTag(t) { // the stored spelling for this tag (registering it if it is new)
   const c = SK.cleanTag(t), k = SK.tagKey(c); if (!c) return '';
   if (!tagLabels[k]) tagLabels[k] = c;
@@ -282,17 +300,32 @@ const db = demoWipe.then(() => new Promise((ok, no) => {
   o.onupgradeneeded = () => { const d = o.result; if (!d.objectStoreNames.contains('k')) d.createObjectStore('k'); if (!d.objectStoreNames.contains('lessons')) d.createObjectStore('lessons', { keyPath: 'id' }); if (!d.objectStoreNames.contains('tests')) d.createObjectStore('tests', { keyPath: 'id' }); };
   o.onsuccess = () => { o.result.onversionchange = () => o.result.close(); ok(o.result); }; o.onerror = no;
 }));
+// ---- tabs in step: a tab that saves sets tells the others, which read them again (the class screen opens Today in a second tab) ----
+const TAB_ID = rid8();
+const dataChannel = !DEMO && 'BroadcastChannel' in window ? new BroadcastChannel('draw-it-out-data') : null;
+let onSetsChanged = null; // a page sets this to redraw after another tab changed the sets
+async function rereadSets() { // the sets as stored, put into the SAME objects, so a page holding a set (the editor) keeps a live one
+  const [s, f, tl] = await Promise.all([idbGet('sets'), idbGet('folders'), idbGet('tags')]);
+  if (!Array.isArray(s) || !s.length) return;
+  const mine = new Map(sets.map(x => [x.id, x]));
+  sets = s.map(x => { const o = mine.get(x.id); if (!o) return x; Object.keys(o).forEach(k => delete o[k]); return Object.assign(o, x); });
+  folders = cleanFolders(f); tagLabels = Object.assign(Object.create(null), tl && typeof tl === 'object' && !Array.isArray(tl) ? tl : {});
+}
+if (dataChannel) dataChannel.onmessage = async e => {
+  if (!e.data || e.data.from === TAB_ID || e.data.kind !== 'sets' || !setsLoaded) return;
+  try { await rereadSets(); onSetsChanged && onSetsChanged(); } catch {}
+};
 const idbGet = k => db.then(d => new Promise(r => { const q = d.transaction('k').objectStore('k').get(k); q.onsuccess = () => r(q.result); }));
 let saveFailShown = false;
 function saveFail() { if (saveFailShown) return; saveFailShown = true; tell('Use Back up everything to keep a copy of your work.', { title: 'Could not save in this browser' }).then(() => (saveFailShown = false)); }
-const persistSets = () => db.then(d => new Promise(ok => { const tx = d.transaction('k', 'readwrite'), o = tx.objectStore('k'); o.put(sets, 'sets'); o.put(folders, 'folders'); o.put(tagLabels, 'tags'); tx.oncomplete = () => ok(); tx.onerror = tx.onabort = () => { saveFail(); ok(); }; })).catch(() => saveFail());
+const persistSets = () => db.then(d => new Promise(ok => { const tx = d.transaction('k', 'readwrite'), o = tx.objectStore('k'); o.put(sets, 'sets'); o.put(folders, 'folders'); o.put(tagLabels, 'tags'); tx.oncomplete = () => { ok(); driveNudge(); if (dataChannel) dataChannel.postMessage({ kind: 'sets', from: TAB_ID }); }; tx.onerror = tx.onabort = () => { saveFail(); ok(); }; })).catch(() => saveFail());
 function loadSets() {
   return Promise.all([idbGet('sets'), idbGet('set'), idbGet('folders'), idbGet('tags')]).then(([s, old, f, tl]) => {
     sets = s && s.length ? s : [{ id: crypto.randomUUID(), name: old ? 'My questions' : 'My first set', questions: old || [] }];
     folders = cleanFolders(f); tidyFolders();
-    tagLabels = tl && typeof tl === 'object' && !Array.isArray(tl) ? tl : {};
+    tagLabels = Object.assign(Object.create(null), tl && typeof tl === 'object' && !Array.isArray(tl) ? tl : {});
     sets.forEach(st => { st.tags = SK.cleanTags(st.tags).tags; (st.questions || []).forEach(q => { if (q.tags) { q.tags = SK.cleanTags(q.tags).tags; if (!q.tags.length) delete q.tags; } }); if (!st.tags.length) delete st.tags; });
-    persistSets(); return sets;
+    setsLoaded = true; persistSets(); return sets;
   }).catch(() => { sets = [{ id: crypto.randomUUID(), name: 'My first set', questions: [] }]; folders = []; return sets; });
 }
 const setById = id => sets.find(s => s.id === id);
@@ -307,9 +340,9 @@ const activeSet = () => setById(store.do_active) || sets[0];
 // Nothing here goes to the server. It is in Back up everything only when the teacher chooses to include class lists (it holds names).
 const LESSON_KEEP_MS = 365 * 864e5;
 const idbDo = (fn) => db.then(d => new Promise(ok => { try { fn(d, ok); } catch { ok(null); } })).catch(() => null);
-const lessonPut = rec => idbDo((d, ok) => { const tx = d.transaction('lessons', 'readwrite'); tx.objectStore('lessons').put(rec); tx.oncomplete = () => ok(true); tx.onerror = tx.onabort = () => ok(false); });
+const lessonPut = rec => idbDo((d, ok) => { const tx = d.transaction('lessons', 'readwrite'); tx.objectStore('lessons').put(rec); tx.oncomplete = () => { ok(true); driveNudge(); }; tx.onerror = tx.onabort = () => ok(false); });
 // test results (Tests mode): one record per test, kept in this browser like lesson history
-const testPut = rec => idbDo((d, ok) => { const tx = d.transaction('tests', 'readwrite'); tx.objectStore('tests').put(rec); tx.oncomplete = () => ok(true); tx.onerror = tx.onabort = () => ok(false); });
+const testPut = rec => idbDo((d, ok) => { const tx = d.transaction('tests', 'readwrite'); tx.objectStore('tests').put(rec); tx.oncomplete = () => { ok(true); driveNudge(); }; tx.onerror = tx.onabort = () => ok(false); });
 const testsAll = () => idbDo((d, ok) => { const r = d.transaction('tests').objectStore('tests').getAll(); r.onsuccess = () => ok(r.result || []); r.onerror = () => ok([]); }).then(x => x || []);
 const testGet = id => idbDo((d, ok) => { const r = d.transaction('tests').objectStore('tests').get(id); r.onsuccess = () => ok(r.result || null); r.onerror = () => ok(null); });
 const testDelete = id => idbDo((d, ok) => { const tx = d.transaction('tests', 'readwrite'); tx.objectStore('tests').delete(id); tx.oncomplete = () => ok(true); tx.onerror = tx.onabort = () => ok(false); });
@@ -398,7 +431,7 @@ function addFolder(name) {
 }
 function renameFolder(f, name) { name = String(name || '').trim().slice(0, 40); if (!name) return; f.name = name; persistSets(); }
 function deleteFolder(f) { folders = folders.filter(x => x !== f); tidyFolders(); persistSets(); } // the sets inside are kept, just un-filed
-function moveSet(st, folderId) { if (folderId && folderById(folderId)) st.folder = folderId; else delete st.folder; persistSets(); }
+function moveSet(st, folderId) { if (folderId && folderById(folderId)) st.folder = folderId; else delete st.folder; touchSet(st); persistSets(); }
 // [{ folder, sets }]: each folder in order, then whatever is not in a folder (folder: null)
 const setGroups = () => [...folders.map(f => ({ folder: f, sets: sets.filter(x => x.folder === f.id) })), { folder: null, sets: sets.filter(x => !folderById(x.folder)) }];
 // "New set" dialog: a name and, if you like, a folder (or make a new folder on the spot). after(set) runs once it is saved.
@@ -517,7 +550,7 @@ function copySet(st) { // a full copy, placed straight after the original and in
 async function deleteSetDialog(st, after) {
   const n = st.questions.length;
   if (!await ask('This cannot be undone.', { title: 'Delete "' + st.name + '"' + (n ? ' and ' + (n === 1 ? 'its question' : 'all ' + n + ' of its questions') : '') + '?', ok: 'Delete set', cancel: 'Keep set', danger: true })) return false;
-  sets = sets.filter(x => x !== st); if (!sets.length) sets = [{ id: crypto.randomUUID(), name: 'My first set', questions: [] }]; // there is always one set to send from
+  goneMark('s:' + st.id); sets = sets.filter(x => x !== st); if (!sets.length) sets = [{ id: crypto.randomUUID(), name: 'My first set', questions: [] }]; // there is always one set to send from
   await persistSets(); after && after(); return true;
 }
 // "Teach": open a class with this set loaded. With one class it goes straight there.
@@ -634,7 +667,9 @@ async function checkShared(after) { // call after loadSets(); a colleague's link
 }
 
 // ---- export / import question sets as a file ----
-function downloadJSON(name, data) { const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })), download: name }); a.click(); }
+// every download goes through here, so the temporary address of the file is let go afterwards
+function saveFile(blob, name) { const u = URL.createObjectURL(blob), a = el('a', { href: u, download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); }
+function downloadJSON(name, data) { saveFile(new Blob([JSON.stringify(data)], { type: 'application/json' }), name); }
 const exportSets = list => downloadJSON('draw-it-out-question-sets.json', list);
 // Every question in the file goes through the same validator as "Build with AI": good ones are added, bad ones are skipped and listed.
 async function importSetsFile(file) {
@@ -659,31 +694,131 @@ async function importSetsFile(file) {
 const lastBackup = () => +store.do_lastbackup || 0;
 function backupText() { const t = lastBackup(); if (!t) return 'No backup yet'; const d = Math.floor((Date.now() - t) / 864e5); return 'Last backup: ' + (d < 1 ? 'today' : d === 1 ? 'yesterday' : d + ' days ago'); }
 const backupStale = () => !lastBackup() || Date.now() - lastBackup() > 14 * 864e5;
+// The whole of this browser's work as one object. withNames adds class lists, lesson history and test results (they hold names)
+// withKeys (only for the encrypted move, never a downloaded file) adds the key that runs this teacher's class codes on the server.
+async function buildBackup(withNames, withKeys) {
+  const data = { app: 'draw-it-out', v: 1, saved: new Date().toISOString(), sets, folders, tagLabels, periods, active: store.do_active, teams: {}, gone: goneAll() };
+  if (withNames) {
+    periods.forEach(p => { const t = loadTM(p.code); if (t.teams.length || t.roster.length) data.teams[p.code] = t; });
+    data.lessons = await lessonsAll(); data.tests = await testsAll();
+    if (withKeys) data.keys = Object.fromEntries(periods.map(p => [p.code, store['do_key_' + p.code] || hostKey()]));
+  }
+  return data;
+}
 async function doBackup() {
   const pick = await choose('A class list has real student names, so keep that file private. "Questions only" saves your question sets and class periods without any names.', [{ label: 'Cancel', value: null }, { label: 'Questions only', value: false }, { label: 'Include class lists', value: true, kind: 'pri' }], { title: 'What goes in the backup?' });
   if (pick === null) return;
-  const withNames = pick;
-  const data = { app: 'draw-it-out', v: 1, saved: new Date().toISOString(), sets, folders, tagLabels, periods, active: store.do_active, teams: {} };
-  if (withNames) { periods.forEach(p => { const t = loadTM(p.code); if (t.teams.length || t.roster.length) data.teams[p.code] = t; }); data.lessons = await lessonsAll(); data.tests = await testsAll(); } // lesson history and test results hold names, so they go in only with the class lists
-  downloadJSON('draw-it-out-backup-' + new Date().toISOString().slice(0, 10) + '.json', data);
+  downloadJSON('draw-it-out-backup-' + new Date().toISOString().slice(0, 10) + '.json', await buildBackup(pick));
   store.do_lastbackup = Date.now();
 }
+// Adds what is missing and updates what is newer in the backup (a set edited later, a class list changed later).
+// Nothing here is deleted. Returns a short summary for the teacher.
+async function applyBackup(d, trusted) { // trusted: a Move or Google Drive copy this teacher made. A file could come from anyone, so it never deletes and never brings keys.
+  let ns = 0, us = 0, np = 0, ut = 0, rs = 0, rp = 0;
+  const gone = goneAll();
+  if (trusted && d.gone && typeof d.gone === 'object') { Object.entries(d.gone).forEach(([k, t]) => { if (/^[sp]:/.test(k) && Number.isFinite(t) && !(gone[k] >= t)) gone[k] = t; }); goneSave(gone); }
+  const isGone = (k, edited) => Number.isFinite(gone[k]) && gone[k] >= (edited || 0);
+  if (d.tagLabels && typeof d.tagLabels === 'object' && !Array.isArray(d.tagLabels)) Object.entries(d.tagLabels).forEach(([k, v]) => { const c = SK.cleanTag(v); if (c && SK.tagKey(c) === k && !tagLabels[k]) tagLabels[k] = c; }); // first spelling typed wins
+  cleanFolders(d.folders).forEach(f => { if (!folderById(f.id) && folders.length < MAX_FOLDERS) folders.push(f); }); // folders first, so restored sets can point at them
+  d.sets.forEach(x => {
+    if (!x || typeof x.id !== 'string' || x.id.length > 80) return;
+    if (x.name === 'My first set' && !(Array.isArray(x.questions) && x.questions.length)) return; // an untouched starter from the other computer
+    if (isGone('s:' + x.id, x.edited)) return; // deleted here (or on another computer) after this copy was made
+    const r = { id: x.id, name: String(x.name || 'Restored set').slice(0, 60), questions: cleanQs(x.questions) };
+    if (Number.isFinite(x.edited) && x.edited > 0) r.edited = x.edited; const tg = canonTags(x.tags); if (tg.length) r.tags = tg; if (x.folder && folderById(x.folder)) r.folder = x.folder;
+    const i = sets.findIndex(y => y.id === x.id);
+    if (i < 0) { sets.push(r); ns++; }
+    else if ((r.edited || 0) > (sets[i].edited || 0)) { sets[i] = r; us++; } // edited later on the other computer
+  });
+  const keys = trusted && d.keys && typeof d.keys === 'object' ? d.keys : {}, myKey = hostKey();
+  (Array.isArray(d.periods) ? d.periods : []).forEach(x => {
+    if (!x || !/^[A-Z0-9]{4,10}$/.test(x.code)) return;
+    if (isGone('p:' + x.code)) return;
+    if (x.name === 'My class' && !(d.teams && d.teams[x.code]) && !(Array.isArray(d.lessons) && d.lessons.some(l => l && l.code === x.code))) return; // an untouched starter class
+    const had = periods.some(y => y.code === x.code);
+    if (!had) { periods.push({ name: String(x.name || 'Restored class').slice(0, 40), code: x.code }); np++; }
+    // the other computer's key for this code, so the class opens here instead of "in use by another teacher"
+    const k = keys[x.code]; if (!had && typeof k === 'string' && k.length >= 8 && k.length <= 80 && k !== myKey && !store['do_key_' + x.code]) store['do_key_' + x.code] = k;
+    if (d.teams && d.teams[x.code] && typeof d.teams[x.code] === 'object') {
+      const inc = cleanTM(d.teams[x.code]), cur = loadTM(x.code), empty = !cur.teams.length && !cur.roster.length;
+      if (empty || (inc.at || 0) > (cur.at || 0)) { const at = inc.at; saveTM(x.code, inc); if (at) { try { store[TKEY(x.code)] = JSON.stringify({ ...JSON.parse(store[TKEY(x.code)]), at }); } catch {} } if (had) ut++; }
+    }
+  });
+  if (trusted) { // carry out deletions made on the other computer
+    const keep = sets.filter(x => !isGone('s:' + x.id, x.edited)); rs = sets.length - keep.length; sets = keep;
+    if (!sets.length) sets = [{ id: crypto.randomUUID(), name: 'My first set', questions: [] }];
+    periods.filter(p => isGone('p:' + p.code)).forEach(p => { removePeriod(p.code); rp++; });
+  }
+  const live = l => (Array.isArray(l) ? l : []).filter(r => !(r && isGone('p:' + r.code)));
+  const nl = await lessonsMerge(live(d.lessons)), nt = await testsMerge(live(d.tests));
+  await persistSets(); savePeriods();
+  const bits = [];
+  if (ns) bits.push(ns + ' new question set' + (ns === 1 ? '' : 's')); if (us) bits.push(us + ' set' + (us === 1 ? '' : 's') + ' updated to the newer copy');
+  if (np) bits.push(np + ' class period' + (np === 1 ? '' : 's')); if (ut) bits.push(ut + ' class list' + (ut === 1 ? '' : 's') + ' updated');
+  if (nl) bits.push(nl + ' saved lesson' + (nl === 1 ? '' : 's')); if (nt) bits.push(nt + ' test result' + (nt === 1 ? '' : 's'));
+  const del = []; if (rs) del.push(rs + ' set' + (rs === 1 ? '' : 's')); if (rp) del.push(rp + ' class' + (rp === 1 ? '' : 'es'));
+  return (bits.length ? 'Added: ' + bits.join(', ') + '.' : 'Everything in it was already here.') + (del.length ? ' Removed, as on your other computer: ' + del.join(', ') + '.' : '');
+}
+const isBackup = d => d && typeof d === 'object' && d.app === 'draw-it-out' && Array.isArray(d.sets);
 async function doRestore(file, after) {
+  let d; try { d = JSON.parse(await file.text()); } catch {}
+  if (!isBackup(d)) return tell('Choose a file made with Back up everything.', { title: 'That file is not a Draw It Out backup' });
+  if (!await ask('It adds what is missing here and updates anything that was changed more recently in the backup. Nothing is deleted.', { title: 'Restore this backup?', ok: 'Restore', cancel: 'Cancel' })) return;
+  try { await tell(await applyBackup(d), { title: 'Backup restored' }); after && after(); }
+  catch { tell('Some of it could not be read. Anything already restored is kept.', { title: 'Restore stopped' }); }
+}
+
+// ---- move to another computer with a one-time code ----
+// The code is the only secret: a hash of it names the file on the server, and a key stretched from it (PBKDF2) encrypts it
+// (AES-GCM) in this browser. The server keeps the scrambled file for 15 minutes and hands it out once.
+const MOVE_ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O or 1/I/L to misread
+const moveCodeFmt = c => c.match(/.{1,4}/g).join('-');
+const moveCodeClean = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const moveCodeOk = c => c.length === 12 && [...c].every(ch => MOVE_ABC.includes(ch));
+async function moveKeys(code) {
+  const enc = new TextEncoder(), idHash = await crypto.subtle.digest('SHA-256', enc.encode('draw-it-out move id ' + code));
+  const id = [...new Uint8Array(idHash)].map(b => b.toString(16).padStart(2, '0')).join('');
+  const base = await crypto.subtle.importKey('raw', enc.encode(code), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: enc.encode('draw-it-out move ' + id), iterations: 300000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  return { id, key };
+}
+const gz = async (bytes, dir) => { const s = new Blob([bytes]).stream().pipeThrough(dir ? new CompressionStream('gzip') : new DecompressionStream('gzip')); return new Uint8Array(await new Response(s).arrayBuffer()); };
+const moveSupported = () => !!(window.crypto && crypto.subtle && window.CompressionStream && window.fetch);
+async function sendMove() {
+  if (!moveSupported()) return tell('This browser cannot do this. Use Back up now and copy the file instead.', { title: 'Not available here' });
+  if (!await ask('You will get a code to type on the other computer. It moves your question sets, class periods, class lists, lesson history and test results. It works once, for 15 minutes, and the server cannot read what is inside.', { title: 'Move to another computer', ok: 'Make a code', cancel: 'Cancel' })) return;
   try {
-    const d = JSON.parse(await file.text()); if (!d || d.app !== 'draw-it-out' || !Array.isArray(d.sets)) throw 0;
-    if (!await ask('It adds its question sets and class periods to what is already here. Nothing is deleted.', { title: 'Restore this backup?', ok: 'Restore', cancel: 'Cancel' })) return;
-    let ns = 0, np = 0;
-    if (d.tagLabels && typeof d.tagLabels === 'object' && !Array.isArray(d.tagLabels)) Object.entries(d.tagLabels).forEach(([k, v]) => { const c = SK.cleanTag(v); if (c && SK.tagKey(c) === k && !tagLabels[k]) tagLabels[k] = c; }); // first spelling typed wins
-    cleanFolders(d.folders).forEach(f => { if (!folderById(f.id) && folders.length < MAX_FOLDERS) folders.push(f); }); // folders first, so restored sets can point at them
-    d.sets.forEach(x => { if (x && typeof x.id === 'string' && !sets.some(y => y.id === x.id)) { const r = { id: x.id, name: String(x.name || 'Restored set').slice(0, 60), questions: cleanQs(x.questions) }; if (Number.isFinite(x.edited) && x.edited > 0) r.edited = x.edited; const tg = canonTags(x.tags); if (tg.length) r.tags = tg; if (x.folder && folderById(x.folder)) r.folder = x.folder; sets.push(r); ns++; } });
-    (Array.isArray(d.periods) ? d.periods : []).forEach(x => {
-      if (!x || !/^[A-Z0-9]{4,10}$/.test(x.code) || periods.some(y => y.code === x.code)) return;
-      periods.push({ name: String(x.name || 'Restored class').slice(0, 40), code: x.code }); np++;
-      if (d.teams && d.teams[x.code]) saveTM(x.code, cleanTM(d.teams[x.code]));
-    });
-    const nl = await lessonsMerge(d.lessons), nt = await testsMerge(d.tests);
-    await persistSets(); savePeriods(); await tell(ns + ' question set(s) and ' + np + ' class period(s) added' + (nl ? ', ' + nl + ' saved lesson' + (nl === 1 ? '' : 's') : '') + (nt ? ', ' + nt + ' test result' + (nt === 1 ? '' : 's') : '') + '.', { title: 'Backup restored' }); after && after();
-  } catch { tell('Choose a file made with Back up everything.', { title: 'That file is not a Draw It Out backup' }); }
+    const plain = await gz(new TextEncoder().encode(JSON.stringify(await buildBackup(true, true))), true);
+    let code, id, key, res;
+    for (let tries = 0; tries < 3; tries++) { // a clash (409) is almost impossible, but costs nothing to handle
+      const r = crypto.getRandomValues(new Uint8Array(12)); code = [...r].map(b => MOVE_ABC[b % MOVE_ABC.length]).join('');
+      ({ id, key } = await moveKeys(code));
+      const iv = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plain));
+      const body = new Uint8Array(12 + ct.length); body.set(iv); body.set(ct, 12);
+      res = await fetch('/api/move/' + id, { method: 'POST', body, headers: { 'Content-Type': 'application/octet-stream' } });
+      if (res.status !== 409) break;
+    }
+    if (res.status === 413) return tell('Your data is too big to send this way. Use Back up now and copy the file instead (a USB stick, email to yourself, or Google Drive).', { title: 'Too big to send' });
+    if (!res.ok) return tell((await res.text()) || 'Try again in a minute.', { title: 'Could not make a code' });
+    const until = new Date(Date.now() + 15 * 60e3).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    await tell('On the other computer or browser, open this site, go to Today, and press "Get from another computer" at the bottom. Type:\n\n' + moveCodeFmt(code) + '\n\nIt works once, until ' + until + '. Keep it private: it unlocks your class lists.', { title: 'Your code: ' + moveCodeFmt(code) });
+  } catch { tell('Check the internet connection and try again, or use Back up now and copy the file.', { title: 'Could not make a code' }); }
+}
+async function getMove(after) {
+  if (!moveSupported()) return tell('This browser cannot do this. Use Restore with a backup file instead.', { title: 'Not available here' });
+  const raw = await askText('Code from your other computer', '', { title: 'Get from another computer', text: 'On the other computer, press "Move…" at the bottom of Today. It shows a code like ABCD-EFGH-JKMN.', ok: 'Get my work', max: 20, required: 'Type the code' });
+  if (raw == null) return;
+  const code = moveCodeClean(raw);
+  if (!moveCodeOk(code)) return tell('A code has 12 letters and numbers, like ABCD-EFGH-JKMN. Check it and try again.', { title: 'That code does not look right' });
+  try {
+    const { id, key } = await moveKeys(code), res = await fetch('/api/move/' + id, { cache: 'no-store' });
+    if (res.status === 429) return tell(await res.text(), { title: 'Too many tries' });
+    if (!res.ok) return tell('It may have been typed wrong, used already, or be more than 15 minutes old. Make a new code on the other computer.', { title: 'No move with that code' });
+    const buf = new Uint8Array(await res.arrayBuffer());
+    let d; try { d = JSON.parse(new TextDecoder().decode(await gz(new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, key, buf.slice(12))), false))); } catch {}
+    if (!isBackup(d)) return tell('The download could not be unlocked. Make a new code on the other computer and try again.', { title: 'Could not read it' });
+    await tell(await applyBackup(d, true), { title: 'Your work is on this computer' }); after && after();
+  } catch { tell('Check the internet connection and try again.', { title: 'Could not get your work' }); }
 }
 
 // A one-off host connection (e.g. to kick students out of a class that is being removed, or to send a question from the editor).

@@ -84,7 +84,8 @@ const saved = () => { try { return JSON.parse(store[DEF] || 'null'); } catch { r
 const saveDef = o => { try { store[DEF] = JSON.stringify({ ...(saved() || {}), ...o }); } catch { try { store.removeItem(DEF); } catch {} } };
 function restoreTest() {
   const d = saved(); if (!d || !d.id || !Array.isArray(d.qs)) return false;
-  if (d.minutes && Date.now() > d.at + d.minutes * 60e3 + 3 * 3600e3) { store.removeItem(DEF); return false; } // long over: not worth bringing back
+  // long over, not worth bringing back: 3 hours after a timed test ends, or 12 hours after an untimed one started (it never expires by itself)
+  if (!Number.isFinite(d.at) || Date.now() > d.at + (d.minutes ? d.minutes * 60e3 + 3 * 3600e3 : 12 * 3600e3)) { store.removeItem(DEF); return false; }
   const left = d.minutes ? Math.max(1000, d.at + d.minutes * 60e3 - Date.now()) : undefined;
   ws.send({ t: 'tstart', id: d.id, title: d.title, qs: d.qs, minutes: d.minutes, showScores: d.showScores, at: d.at, left });
   if (d.ended) ws.send({ t: 'tend' }); if (d.released) ws.send({ t: 'trelease', on: true });
@@ -103,7 +104,14 @@ function record() {
   };
 }
 // (the Gradebook keeps which scores you have typed into Skyward on the same record, so a save here keeps them)
-async function saveRecord() { const old = await testGet(T.id), r = record(); if (old && Array.isArray(old.qs)) r.qs.forEach((q, i) => { if (old.qs[i] && Array.isArray(old.qs[i].tags)) q.tags = old.qs[i].tags; }); /* the saved record wins: a tag renamed since the test started stays renamed */ if (old && old.entered) r.entered = old.entered; if (old && old.partA) r.partA = old.partA; if (!r.draws && old && old.draws) r.draws = old.draws; return testPut(r); }
+async function saveRecord() {
+  const old = await testGet(T.id), r = record();
+  // the saved record wins: a tag renamed since the test started stays renamed
+  if (old && Array.isArray(old.qs)) r.qs.forEach((q, i) => { if (old.qs[i] && Array.isArray(old.qs[i].tags)) q.tags = old.qs[i].tags; });
+  if (old && old.entered) r.entered = old.entered;
+  // a score changed by hand in the Gradebook wins over what this page holds
+  if (old) old.students.forEach(o => { if (!o.edited) return; const i = r.students.findIndex(x => (o.rid && x.rid === o.rid) || (!o.rid && x.name === o.name)); if (i >= 0) r.students[i] = o; });
+  if (old && old.partA) r.partA = old.partA; if (!r.draws && old && old.draws) r.draws = old.draws; return testPut(r); }
 function persist() { clearTimeout(saveT); saveT = setTimeout(() => { if (T) saveRecord(); }, 1200); }
 const flush = () => { clearTimeout(saveT); return T ? saveRecord() : Promise.resolve(true); };
 window.addEventListener('pagehide', () => { if (T) flush(); });
@@ -412,7 +420,7 @@ function testCsv(r) {
 }
 function downloadResults(r) {
   const slug = r.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'test';
-  h('a', { href: URL.createObjectURL(new Blob([testCsv(r)], { type: 'text/csv' })), download: 'draw-it-out-' + slug + '-' + r.code + '-' + new Date(r.at).toISOString().slice(0, 10) + '.csv' }).click();
+  saveFile(new Blob([testCsv(r)], { type: 'text/csv' }), 'draw-it-out-' + slug + '-' + r.code + '-' + new Date(r.at).toISOString().slice(0, 10) + '.csv');
 }
 
 // ---- past tests (saved in this browser) ----

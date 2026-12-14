@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Draw It Out – Privacy sheet for your school</title>
+<meta name="description" content="What Draw It Out collects, where it is kept and for how long. A one-page sheet for a district data-privacy contact.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/fonts.css">
+<link rel="stylesheet" href="/tokens.css">
+<style>
+/* Privacy sheet. Same look as landing.html; colours and sizes come from tokens.css. Prints on one or two pages. */
+*{box-sizing:border-box}
+body{margin:0;font:var(--fs-md)/1.5 var(--font-body);color:var(--c-ink);background:var(--c-bg)}
+h1,h2,h3{font-family:var(--font-display);margin:0;line-height:1.12}
+a{color:var(--c-primary-strong)}
+:focus-visible{outline:3px solid var(--c-focus);outline-offset:2px}
+.wrap{max-width:1000px;margin:0 auto;padding:0 24px}
+
+.tb{background:#fff;border-bottom:1px solid var(--c-line)}
+.tb .wrap{display:flex;align-items:center;gap:12px;min-height:72px}
+.logo{display:flex;align-items:center;gap:10px;font-family:var(--font-display);font-weight:700;font-size:var(--fs-xl);color:var(--c-question);text-decoration:none;margin-right:auto}
+.logo svg{width:36px;height:36px}
+.b{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 20px;border-radius:var(--r-md);border:1px solid var(--c-control);background:#fff;font-weight:700;text-decoration:none;color:var(--c-ink);white-space:nowrap;font-size:var(--fs-md);font-family:inherit;cursor:pointer}
+.b:hover{background:var(--c-surface-2)}
+.b.pri{background:var(--c-primary);border-color:var(--c-primary);color:#fff}
+.b.pri:hover{background:var(--c-primary-strong)}
+
+.head{padding:36px 0 18px}
+.head h1{font-size:clamp(28px,3.6vw,42px);margin-bottom:10px}
+.head p{margin:0;font-size:var(--fs-lg);color:var(--c-ink-2);max-width:46em}
+.meta{margin-top:10px!important;font-size:var(--fs-sm)!important;color:var(--c-muted)!important}
+
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.card{background:#fff;border:1px solid var(--c-line);border-radius:var(--r-xl);padding:20px 22px;break-inside:avoid}
+.card.wide{grid-column:1/-1}
+.card h2{font-size:var(--fs-xl);margin-bottom:8px}
+.card ul{margin:0;padding-left:1.2em;display:flex;flex-direction:column;gap:6px}
+.card p{margin:0 0 8px;color:var(--c-ink-2)}
+.card p:last-child{margin-bottom:0}
+.card.ask{background:var(--c-surface-2)}
+.card.ask ol{margin:0;padding-left:1.3em;display:flex;flex-direction:column;gap:6px}
+.tag{display:inline-block;font-size:var(--fs-sm);font-weight:700;padding:1px 8px;border-radius:999px;background:var(--c-good-soft);color:var(--c-good-strong);margin-left:6px;vertical-align:2px}
+.tag.opt{background:var(--c-primary-tint);color:var(--c-primary-strong)}
+table{width:100%;border-collapse:collapse;font-size:var(--fs-sm)}
+th,td{text-align:left;vertical-align:top;padding:7px 8px;border-bottom:1px solid var(--c-line)}
+th{font-weight:700;color:var(--c-ink)}
+tr:last-child td{border-bottom:0}
+@media(max-width:760px){.grid{grid-template-columns:1fr}.wrap{padding:0 16px}}
+
+footer{margin-top:32px;border-top:1px solid var(--c-line);background:#fff}
+footer .wrap{display:flex;align-items:center;gap:20px;flex-wrap:wrap;min-height:72px}
+footer nav{display:flex;gap:6px 20px;flex-wrap:wrap}
+footer nav a{display:inline-block;padding:12px 0;font-weight:600}
+
+/* Print: no top bar or footer, smaller type, plain boxes, fits one or two pages */
+@media print{
+  @page{margin:12mm}
+  body{background:#fff;font-size:10pt;line-height:1.35}
+  .tb,footer,.noprint{display:none!important}
+  .wrap{max-width:none;padding:0}
+  .head{padding:0 0 8px}
+  .head h1{font-size:18pt;margin-bottom:4px}
+  .head p{font-size:10.5pt}
+  .grid{gap:8px}
+  .card{padding:8px 12px;border-radius:6px;border-color:#999}
+  .card.ask{background:#fff}
+  .card h2{font-size:12pt;margin-bottom:4px}
+  .card ul,.card ol{gap:2px!important}
+  th,td{padding:3px 6px;border-color:#bbb}
+  table{font-size:9pt}
+  .tag{border:1px solid #999;background:#fff!important;color:#000!important}
+  a{color:#000;text-decoration:none}
+}
+</style>
+</head>
+<body>
+<header class="tb">
+ <div class="wrap">
+  <a class="logo" href="/start" aria-label="Draw It Out"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#1e3a8a"/><path d="M9 22.5c3-8 6-11 9-9s-1 7 5 2.5" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="23" cy="9" r="2.4" fill="#fbbf24"/></svg>Draw It Out</a>
+  <button type="button" class="b pri" id="print">Print this sheet</button>
+ </div>
+</header>
+
+<main class="wrap">
+ <section class="head" aria-labelledby="h1">
+  <h1 id="h1">Draw It Out: privacy sheet for your school</h1>
+  <p>Draw It Out is a live classroom drawing tool. The teacher asks a question, students draw or sort an answer on their own device, and the teacher sees every answer live. This sheet says what it collects, where that is kept and for how long, so your district’s data-privacy contact can review it.</p>
+  <p class="meta">Site: <span id="site">this site</span> · Hand this sheet to your district data-privacy contact.</p>
+ </section>
+
+ <div class="grid">
+  <section class="card" aria-labelledby="s1">
+   <h2 id="s1">What students enter</h2>
+   <ul>
+    <li>A <b>nickname or their initials</b> and the four-letter class code. Nothing else.</li>
+    <li><b>No student accounts</b>, no sign-in, no email address, no Google sign-in for students.</li>
+    <li>Their drawings and sort answers during the class, and an optional “how is it going” colour.</li>
+    <li>A student’s chosen language for the page is kept in that student’s browser only.</li>
+   </ul>
+  </section>
+
+  <section class="card" aria-labelledby="s2">
+   <h2 id="s2">What the server holds, and for how long</h2>
+   <ul>
+    <li>Only <b>live classes</b>, held <b>in memory</b>. There is no database and nothing about a class is written to disk.</li>
+    <li>A class nobody is in is deleted after <b>10 minutes</b> if no student ever joined, or after <b>6 hours</b> if students had. A server restart also clears it.</li>
+    <li>While a class runs: nicknames or initials, team names, drawings, answers and the teacher’s marks, which are held by an anonymous student id (no names) and sent only to teacher screens.</li>
+    <li>A scored test is forgotten by the server when the teacher closes it.</li>
+   </ul>
+  </section>
+
+  <section class="card wide" aria-labelledby="s3">
+   <h2 id="s3">What stays in the teacher’s browser</h2>
+   <p>Everything the teacher owns lives in one browser on the teacher’s computer (browser storage), not on the server:</p>
+   <ul>
+    <li><b>Class lists with real student names.</b> The list is read in the browser and never sent to the server; only initials and a team are.</li>
+    <li><b>Lesson history</b> (who answered what, confidence colours, the teacher’s marks), kept for up to 12 months and deletable per class.</li>
+    <li><b>Test results</b> and small pictures of test drawings, used for the Gradebook and PDF/CSV downloads made on the computer.</li>
+    <li><b>Part A emails</b>, only if the teacher ticks “Remember these emails” when importing a Google Forms results file. The file is read on the computer and never sent to the server.</li>
+    <li>Question sets, teams, scores and question tags. Tags never reach the server.</li>
+   </ul>
+   <p>A backup file the teacher chooses to download includes names, lesson history and test results only if “Include class lists” is chosen. That file should be kept like any other student record.</p>
+  </section>
+
+  <section class="card wide" aria-labelledby="s4">
+   <h2 id="s4">Optional features <span class="tag opt">off unless the teacher uses them</span></h2>
+   <table>
+    <thead><tr><th scope="col" style="width:22%">Feature</th><th scope="col">What happens to the data</th></tr></thead>
+    <tbody>
+     <tr><td><b>Move to another computer</b></td><td>The browser encrypts everything with a key made from a one-time code (PBKDF2 + AES-GCM). The server keeps only the encrypted copy, under a hash of the code, for <b>15 minutes</b>, and hands it out <b>once</b>. The server never sees the code or the contents.</td></tr>
+     <tr><td><b>Google Drive backup</b></td><td>Only if the site’s operator has set it up and the teacher signs in with Google. Backups go to the hidden app folder of the <b>teacher’s own Google Drive</b>. The scope is <b>drive.appdata</b>: the app sees only its own files there, nothing else in the teacher’s Drive. The browser talks to Drive directly; the server only swaps sign-in codes for tokens and <b>stores no tokens</b>.</td></tr>
+     <tr><td><b>Build with AI and Translate with AI</b></td><td>The app writes a prompt (question topics, or only the words students read for translation; never names, answer keys or tags). The <b>teacher copies it</b> into an AI tool of their choice and pastes the reply back. <b>The app itself calls no AI or translation service.</b> Your district’s rules for that AI tool apply.</td></tr>
+     <tr><td><b>Read aloud</b></td><td>Uses the device’s own voices. Nothing is sent anywhere.</td></tr>
+    </tbody>
+   </table>
+  </section>
+
+  <section class="card" aria-labelledby="s5">
+   <h2 id="s5">No ads, no tracking</h2>
+   <ul>
+    <li><b>No ads, no analytics, no tracking.</b> The app sets no cookies.</li>
+    <li><b>No third-party scripts or fonts.</b> Every script and font comes from this site.</li>
+    <li>Security headers on every page: a <b>Content-Security-Policy</b> that allows scripts only from this site (inline scripts by hash), connections only back to this site (plus Google Drive when that backup is set up), and no framing; also no-referrer, nosniff and a Permissions-Policy that turns off camera, microphone and location.</li>
+   </ul>
+  </section>
+
+  <section class="card ask" aria-labelledby="s6">
+   <h2 id="s6">Questions to confirm with your district</h2>
+   <ol>
+    <li>Who runs this copy of Draw It Out, and where is it hosted?</li>
+    <li>Is a nickname or initials acceptable for students under your policy?</li>
+    <li>Are teachers allowed to keep class lists, lesson history and grades in their browser, on a district computer?</li>
+    <li>Where should backup files with student names be kept?</li>
+    <li>Is Google Drive backup with the drive.appdata scope approved, and does a Workspace admin need to allow the app?</li>
+    <li>Which AI tools may teachers paste prompts into?</li>
+    <li>Does the school network allow WebSocket connections to this site?</li>
+   </ol>
+  </section>
+ </div>
+</main>
+
+<footer>
+ <div class="wrap">
+  <a class="logo" href="/start" aria-label="Draw It Out"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#1e3a8a"/><path d="M9 22.5c3-8 6-11 9-9s-1 7 5 2.5" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="23" cy="9" r="2.4" fill="#fbbf24"/></svg>Draw It Out</a>
+  <nav aria-label="Footer"><a href="/start">About Draw It Out</a><a href="/class?demo=1">Try the demo</a><a href="/teacher">Start a class</a></nav>
+ </div>
+</footer>
+<script>
+// Print button, and the site's own address on the sheet (so the printed copy says which site it is about).
+(function () {
+  document.getElementById('site').textContent = location.host || 'this site';
+  document.getElementById('print').addEventListener('click', function () { window.print(); });
+})();
+</script>
+</body>
+</html>

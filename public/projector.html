@@ -127,17 +127,22 @@ body.frozen main{filter:blur(3px) saturate(.6);opacity:.35}
 <script src="/timerkit.js"></script>
 <script>
 const code = (new URLSearchParams(location.search).get('code') || '').toUpperCase();
+// The key comes from the teaching screen in the #fragment. It is kept for this window only and wiped from the address bar,
+// which the class can see on the projector.
+const pkFrag = new URLSearchParams(location.hash.slice(1)).get('k');
+if (pkFrag) { try { sessionStorage['do_pk_' + code] = pkFrag; } catch {} history.replaceState(null, '', location.pathname + location.search); }
+const pk = pkFrag || (() => { try { return sessionStorage['do_pk_' + code] || ''; } catch { return ''; } })();
 $('#url').textContent = location.host; $('#code').textContent = code;
 try { $('#qr').innerHTML = qrSvg(location.origin + '/?code=' + code); } catch (e) { $('#qr').hidden = true; }
 const S = { q: { question: '', bg: 'graph', img: null }, im: null, spot: null, picks: [], hide: true, board: false, frozen: false, teams: [], scores: {}, sres: false, sum: null, stu: new Map() };
 $('#fsite').textContent = location.host; $('#fcode').textContent = code;
-const ws = connect(onmsg, () => ws.send({ t: 'watch', code }), ok => { if (!ok) $('#who').textContent = 'Reconnecting…'; });
+const ws = connect(onmsg, () => ws.send({ t: 'watch', code, pk }), ok => { if (!ok) $('#who').textContent = 'Reconnecting…'; });
 
 function setQ(q) { S.q = q; S.im = loadImg(q.img, draw); }
 function onmsg(m) {
   const s = S.stu.get(m.id);
   switch (m.t) {
-    case 'err': $('#who').textContent = m.m; setTimeout(() => ws.send({ t: 'watch', code }), 3000); return;
+    case 'err': $('#who').textContent = m.m; if (!m.nokey) { clearTimeout(onmsg.rt); onmsg.rt = setTimeout(() => ws.send({ t: 'watch', code, pk }), 3000); } return; // (one retry timer, not one per reconnect)
     case 'state': S.stu.clear(); S.picks = m.picks || (m.spot ? [m.spot] : []); S.spot = S.picks[0] || null; S.hide = m.hide; S.board = !!m.board; S.teams = m.teams || []; S.scores = m.scores || {}; S.frozen = !!m.frozen; setQ(m.q);
       m.students.forEach(d => S.stu.set(d.id, { name: d.name, objs: d.objs, bw: d.bw, bh: d.bh, sort: d.sort || {}, pl: d.pl || {}, pulse: d.pulse || null, d: true })); S.sres = !!m.sres; S.sum = null; TK.set(m.timer); if (S.frozen) makeFlakes(); break;
     case 'join': S.stu.set(m.s.id, { name: m.s.name, objs: m.s.objs, bw: m.s.bw, bh: m.s.bh, sort: m.s.sort || {}, pl: m.s.pl || {}, pulse: m.s.pulse || null, d: true }); break;
@@ -256,7 +261,7 @@ addEventListener('resize', () => { S.stu.forEach(s => (s.d = true)); draw(); });
 function paint() {
   raf = 0;
   const lbOn = S.board && S.teams.length, waiting = !S.q.question && !S.picks.some(id => S.stu.get(id)) && !lbOn;
-  $('#q').innerHTML = S.q.question || (waiting ? 'The next question is coming up' : ''); // server-sanitized: only b/i/u/br
+  const qh = S.q.question || (waiting ? 'The next question is coming up' : ''); if (qh !== paint.qh) { paint.qh = qh; $('#q').innerHTML = qh; } // server-sanitized: only b/i/u/br. Rebuilt only when it changes
   const sort = S.q.kind === 'sort';
   const picks = S.picks.filter(id => S.stu.get(id));
   const drawings = sort ? [] : picks; // side by side is for drawings; a sort question shows one student
@@ -271,13 +276,16 @@ function paint() {
   $('#tbig').hidden = !tbig;
   $('#join').hidden = !!picks.length || !!lb || !!sum || tbig;
   $('#lb').hidden = !lb; if (!lb) $('#lbnote').hidden = true;
-  if (lb) board();
-  if (sum) sortSummary();
+  // a part is rebuilt only when what it shows changed: each student's pen strokes would otherwise rebuild it ~15 times a second and restart its bars' animation
+  const once = (k, key, f) => { if (paint[k] !== key) { paint[k] = key; f(); } };
+  if (lb) once('lbk', JSON.stringify([S.teams, S.scores, S.cap]), board); else paint.lbk = null;
+  if (sum) once('smk', JSON.stringify([S.sum, S.q.kind, S.hide]), sortSummary); else paint.smk = null;
   if (drawings.length) paintBoards(drawings);
   if (one && sort) {
-    const left = sortBoard(one), who = S.hide ? 'A student’s work' : one.name + '’s work';
+    once('sbk', JSON.stringify([one.id, one.sort, one.name, S.hide, S.q.sort]), () => { paint.left = sortBoard(one); });
+    const left = paint.left, who = S.hide ? 'A student’s work' : one.name + '’s work';
     $('#who').textContent = who + (picks.length > 1 ? ' · showing 1 of ' + picks.length + ' (side by side is for drawings)' : '') + (left ? ' · ' + left : '');
-  } else $('#who').textContent = '';
+  } else { $('#who').textContent = ''; paint.sbk = null; }
 }
 // Each drawing is shown at the biggest size that fits its panel without stretching it: the box takes the shape of that
 // student's own page, so a phone drawing stays tall and a tablet one stays wide (no gray bars, never squashed).

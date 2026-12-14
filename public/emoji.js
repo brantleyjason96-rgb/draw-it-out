@@ -13,7 +13,7 @@ const ICON_CATS = [
   ]],
   ['Animals', '🦊', [
     '🦊 fox', '🐺 wolf', '🐻 bear', '🐼 panda', '🐨 koala', '🐯 tiger', '🦁 lion', '🐮 cow', '🐷 pig', '🐸 frog', '🐵 monkey', '🦍 gorilla', '🐘 elephant', '🦒 giraffe',
-    '🦓 zebra', '🦘 kangaroo', '🐴 horse', '🦄 unicorn', '🐺 wolves pack', '🦌 deer', '🐇 rabbit bunny', '🐿️ squirrel chipmunk', '🦔 hedgehog', '🦇 bat', '🐢 turtle',
+    '🦓 zebra', '🦘 kangaroo', '🐴 horse', '🦄 unicorn', '🦌 deer', '🐇 rabbit bunny', '🐿️ squirrel chipmunk', '🦔 hedgehog', '🦇 bat', '🐢 turtle',
     '🐍 snake', '🦎 lizard gecko', '🐊 crocodile alligator gator', '🦖 t rex dinosaur', '🦕 dinosaur brachiosaurus', '🐉 dragon', '🐲 dragon face', '🦅 eagle', '🦉 owl', '🦆 duck',
     '🦜 parrot', '🦚 peacock', '🐧 penguin', '🕊️ dove peace', '🐦 bird', '🐝 bee bumblebee', '🦋 butterfly', '🐞 ladybug', '🐜 ant', '🕷️ spider', '🦂 scorpion',
     '🐙 octopus', '🦑 squid', '🦈 shark', '🐬 dolphin', '🐳 whale', '🐟 fish', '🐠 tropical fish', '🦀 crab', '🦞 lobster', '🐚 shell', '🪼 jellyfish',
@@ -21,7 +21,7 @@ const ICON_CATS = [
   ['Nature', '🌻', [
     '🌻 sunflower flower', '🌹 rose', '🌷 tulip', '🌸 blossom cherry', '🌼 daisy', '🪻 lavender', '🌵 cactus desert', '🌴 palm tree', '🌲 evergreen pine tree', '🌳 tree oak',
     '🍀 clover luck four leaf', '🍁 maple leaf autumn fall', '🍂 leaves fallen', '🍃 leaf wind', '🌿 herb plant', '🌱 seedling sprout', '🍄 mushroom', '🪵 wood log', '🌾 wheat grain',
-    '🪸 coral reef', '🌅 sunrise', '🌄 sunrise mountain', '🌠 shooting star', '🔆 bright sun', '🌋 volcano', '🏞️ park national', '🌐 globe network',
+    '🪸 coral reef', '🌅 sunrise', '🌄 sunrise mountain', '🌠 shooting star', '🔆 bright sun', '🏞️ park national', '🌐 globe network',
   ]],
   ['Food', '🍎', [
     '🍎 apple red', '🍏 apple green', '🍊 orange tangerine', '🍋 lemon', '🍌 banana', '🍉 watermelon', '🍇 grapes', '🍓 strawberry', '🫐 blueberry', '🍒 cherries', '🍑 peach',

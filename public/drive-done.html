@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Google Drive – Draw It Out</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/fonts.css">
+<link rel="stylesheet" href="/tokens.css">
+<style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--c-bg);color:var(--c-ink);font:var(--fs-md) / 1.5 var(--font-body);text-align:center}
+h1{font-family:var(--font-display);font-size:var(--fs-2xl);margin:0 0 8px}
+</style>
+</head>
+<body>
+<main><h1 id="h">Connecting Google Drive…</h1><p id="p">This window closes on its own.</p></main>
+<script>
+// The sign-in popup lands here. The tokens arrived in the #fragment (never sent to any server); hand them to the
+// Draw It Out tab that opened this popup, wipe them from the address bar, and close.
+(function () {
+  var f = new URLSearchParams(location.hash.slice(1)), msg = {};
+  f.forEach(function (v, k) { msg[k] = v; });
+  history.replaceState(null, '', location.pathname);
+  try { new BroadcastChannel('doi-drive').postMessage(msg); } catch (e) {}
+  try { if (window.opener) window.opener.postMessage({ doiDrive: msg }, location.origin); } catch (e) {}
+  if (msg.err) { document.getElementById('h').textContent = 'Google Drive was not connected'; document.getElementById('p').textContent = msg.err + ' You can close this window.'; }
+  else { document.getElementById('h').textContent = 'Google Drive is connected'; setTimeout(function () { window.close(); }, 400); }
+})();
+</script>
+</body>
+</html>
