@@ -71,7 +71,7 @@ function render() {
   periods.forEach(p => { const n = recs.filter(r => r.code === p.code).length; tabs.append(h('button', { type: 'button', className: p.code === code ? 'on' : '', textContent: p.name, onclick: () => { code = p.code; store.do_tcode = p.code; who = null; imp = null; render(); } }, h('small', { textContent: n + (n === 1 ? ' test' : ' tests') }))); });
   w.append(tabs);
   const M = model();
-  if (imp) w.append(importPage(M)); else if (who) w.append(studentPage(M, who)); else if (!M.tests.length) w.append(emptyCard()); else w.append(grid(M));
+  if (imp) w.append(importPage(M)); else if (who) w.append(studentPage(M, who)); else if (!M.tests.length) w.append(emptyCard()); else { w.append(todoCard(M)); w.append(grid(M)); }
   main.replaceChildren(w);
   const ns = main.querySelector('.gbscroll'); if (ns) { ns.scrollLeft = sx; ns.scrollTop = sy; }
 }
@@ -80,11 +80,31 @@ const emptyCard = () => h('div', { className: 'tcard' }, h('h2', { textContent: 
   h('div', {}, h('a', { className: 'b pri', href: '/tests?code=' + code, textContent: 'Give a test', style: 'text-decoration:none' })));
 const chip = (txt, cls) => h('span', { className: 'schip' + (cls ? ' ' + cls : ''), textContent: txt });
 
+// ---- the newest test's to-do card: what is left to do, in order. It is the first thing on the page. ----
+const clock = ms => new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+function todoCard(M) {
+  const t = M.tests[M.tests.length - 1], n = t.students.length, handed = t.students.filter(s => s.done).length;
+  const rd = M.rows.filter(r => totalOf(t, r.key)), en = rd.filter(r => t.entered[r.key]).length, notReady = M.rows.filter(r => cellOf(t, r.key)).length - rd.length;
+  const item = (ok, kids) => h('li', { className: 'td-i' + (ok ? ' ok' : '') }, h('span', { className: 'td-m', 'aria-hidden': 'true', textContent: ok ? '✓' : '○' }), h('span', { className: 'td-t' }, ...kids));
+  const act = (label, fn, pri) => h('button', { className: 'b sm' + (pri ? ' pri' : ''), type: 'button', textContent: label, onclick: fn });
+  const strong = x => h('b', { textContent: x }), mut = x => h('span', { className: 'td-s', textContent: ' ' + x });
+  const done = !t.closed && t.state !== 'ended' ? item(false, [strong('This test did not finish.'), mut('The scores here are what the Tests page last saw, at ' + clock(t.saved) + ' (' + handed + ' of ' + n + ' handed in). Open the Tests page to finish it.')])
+    : item(true, [t.closed ? 'Test closed. Scores are saved on this computer.' : 'Test ended. Scores are saved on this computer.', mut(handed + ' of ' + n + ' handed in' + (t.closed ? '' : '. It can still be closed from the Tests page.'))]);
+  const list = h('ul', { className: 'td-l' }, done,
+    t.partA ? item(true, ['Part A added.', mut(Object.values(t.partA.scores).filter(v => v.p != null).length + ' scores from ' + t.partA.source)]) : item(false, [strong('Add Part A'), mut('from the Google Form (optional). Without it, the total is Part B only.')]),
+    item(rd.length > 0 && en === rd.length, [strong('Enter totals in Skyward'), mut(en + ' of ' + rd.length + ' entered' + (notReady > 0 ? ' · ' + notReady + ' not ready yet' : ''))]));
+  const acts = (li, ...b) => { const x = h('span', { className: 'td-a' }, ...b); li.append(x); };
+  const lis = list.children;
+  if (!t.closed) acts(lis[0], h('a', { className: 'b sm', href: '/tests?code=' + code, textContent: 'Open the Tests page', style: 'text-decoration:none' }));
+  acts(lis[1], act(t.partA ? 'Change' : 'Import file…', () => { imp = newImport(t); render(); scrollTo(0, 0); }, !t.partA));
+  acts(lis[2], act('Copy totals', () => copyColumn(M, t)), act('Download this hour (CSV)', () => downloadGrid(M)));
+  return h('section', { className: 'todo', 'aria-label': 'To do for ' + t.title }, h('h2', { textContent: 'To do for ' + t.title }), h('div', { className: 'td-sub', textContent: when(t) + ' · ' + (t.partA ? 'Part A + B' : 'Part B') + ' · ' + num(possible(t)) + ' points' }), list);
+}
+
 function grid(M) {
   const wrap = h('div', { style: 'display:flex;flex-direction:column;gap:12px' });
   let nReady = 0, nEnt = 0; M.tests.forEach(t => M.rows.forEach(r => { if (totalOf(t, r.key)) { nReady++; if (t.entered[r.key]) nEnt++; } }));
-  wrap.append(h('div', { className: 'trow sp' }, h('div', { className: 'tnote', textContent: nReady + ' totals ready to type into Skyward · ' + nEnt + ' entered. A total shows only when every part is in: all questions scored, handed in, and Part A imported if you imported one.' }),
-    h('button', { className: 'b', type: 'button', textContent: 'Download this hour (CSV)', onclick: () => downloadGrid(M) })));
+  wrap.append(h('div', { className: 'trow sp' }, h('div', { className: 'tnote', textContent: nReady + ' totals ready to type into Skyward · ' + nEnt + ' entered. A total shows only when every part is in: all questions scored, handed in, and Part A imported if you imported one.' })));
   const head = h('tr', {}, h('th', { className: 'sn', textContent: 'Student' }));
   M.tests.forEach(t => {
     const rd = M.rows.filter(r => totalOf(t, r.key)), en = rd.filter(r => t.entered[r.key]).length;
@@ -317,6 +337,11 @@ function downloadGrid(M) {
   h('a', { href: URL.createObjectURL(new Blob([SK.csv(out)], { type: 'text/csv' })), download: 'draw-it-out-gradebook-' + code + '-' + new Date().toISOString().slice(0, 10) + '.csv' }).click();
 }
 
-const reload = () => testsAll().then(r => { recs = r; recs.forEach(t => { if (!t.entered) t.entered = {}; }); render(); });
+let first = true;
+const reload = () => testsAll().then(r => {
+  recs = r; recs.forEach(t => { if (!t.entered) t.entered = {}; });
+  if (first) { first = false; if (!sp.get('code')) { const newest = recs.filter(x => periodOf(x.code)).sort((a, b) => b.at - a.at)[0]; if (newest) code = newest.code; } } // no hour in the link: open on the hour with the newest test
+  render();
+});
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !imp && !document.querySelector('.sp-q input:focus')) reload(); }); // coming back from the Tests page picks up new scores
 reload();

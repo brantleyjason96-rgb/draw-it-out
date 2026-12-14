@@ -2053,5 +2053,15 @@ await test('tests: close waits for the latest scores and a confirmed save, and a
   assert.ok(/closed: !!r\.closed/.test(tc), 'a restored backup keeps which tests were closed');
 });
 
+await test('gradebook: the newest test\'s to-do card comes first, and with no hour in the link it opens on the hour with the newest test', () => {
+  const gb = fs.readFileSync('public/gradebook.js', 'utf8');
+  assert.ok(gb.includes('w.append(todoCard(M)); w.append(grid(M))'), 'the card is above the table');
+  assert.ok(gb.includes('const t = M.tests[M.tests.length - 1]'), 'it is about the newest test of the hour');
+  assert.ok(/if \(!sp\.get\('code'\)\) \{ const newest = recs\.filter\(x => periodOf\(x\.code\)\)\.sort\(\(a, b\) => b\.at - a\.at\)\[0\]/.test(gb), 'no hour in the link: the hour with the newest test');
+  for (const w of ['Enter totals in Skyward', 'Add Part A', 'Copy totals', 'Download this hour (CSV)']) assert.ok(gb.includes(w), w);
+  assert.equal(gb.split("'Download this hour (CSV)'").length, 2, 'one CSV button on the page, in the card');
+  assert.ok(fs.readFileSync('public/gradebook.css', 'utf8').includes('.todo{'), 'the card is styled');
+});
+
 console.log(pass + ' passed'); srv.kill();
 

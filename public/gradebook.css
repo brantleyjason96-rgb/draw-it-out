@@ -41,3 +41,16 @@
 .dthumb{display:flex;flex-direction:column;gap:6px;padding:4px 0 10px}
 .dthumb img{max-width:min(560px,100%);height:auto;border:1px solid var(--line2);border-radius:var(--r-md);background:#fff}
 @media(max-width:700px){.gbscroll{max-height:none}.gbt .sn{min-width:120px}}
+
+/* the to-do card for the newest test */
+.todo{background:var(--c-warn-soft);border:1px solid var(--c-warn-line);border-radius:var(--r-xl);padding:16px 20px}
+.todo h2{font:700 var(--fs-lg) var(--font-display);margin:0}
+.todo .td-sub{color:var(--c-muted);font-size:var(--fs-sm);margin:2px 0 10px}
+.td-l{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.td-i{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#fff;border:1px solid var(--c-line);border-radius:var(--r-md);padding:8px 12px;min-height:48px}
+.td-i.ok{background:var(--c-surface-2)}
+.td-m{width:20px;text-align:center;font-weight:800;color:var(--c-warn)}
+.td-i.ok .td-m{color:var(--c-good)}
+.td-t{flex:1 1 260px}
+.td-s{color:var(--c-muted);font-size:var(--fs-sm)}
+.td-a{display:flex;gap:8px;flex-wrap:wrap}
