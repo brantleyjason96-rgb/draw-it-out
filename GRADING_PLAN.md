@@ -7,6 +7,7 @@ Status: **plan only, nothing built yet.** Mock-ups: `mockups/grading-b-gradebook
 - Hosting stays on the **free plan** (sleeps after about 15 minutes idle; a restart empties every room).
 - **No drawing questions in this version.** Tests use Sort and Place It only, so every score is calculated automatically. Nothing is graded by hand.
 - The button keeps its name: **Close test**.
+- **The Gradebook opens on the newest test's to-do card** for the selected hour, with the table below it.
 - **Every Close test downloads a CSV** of the scores to Downloads (not optional), as a copy outside the browser.
 - Layout is **concept B, Gradebook first**: Close test is the last thing done in class; everything after it is on the Gradebook, using the standard Gradebook table with **Entered** tick boxes. No one-student-at-a-time Skyward mode.
 
@@ -59,4 +60,4 @@ Drawing questions and grading them, grading on another computer or at home, a Sk
 - **One browser holds everything.** Back up everything after each test; the existing reminder stays.
 
 ## Open questions
-1. Should the Gradebook open straight to the newest test's to-do list, or to the table as it does now?
+None. Ready to build.
