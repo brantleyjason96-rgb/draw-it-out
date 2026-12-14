@@ -29,7 +29,7 @@ const chip = (txt, cls) => h('span', { className: 'schip' + (cls ? ' ' + cls : '
 
 // ---- state ----
 let T = null, stu = [], tab = 'students', gq = 0, closing = false, connected = false, here = 0;
-let left0 = null, leftAt = 0, lastSig = '', wasAllGraded = false, setupUpd = null;
+let left0 = null, leftAt = 0, lastSig = '', setupUpd = null;
 const liveIds = new Map(); // who is in the class right now (for the Set up screen)
 const TQ = {}, notes = {}, pending = {}; // TQ[i]: what the server sent for question i; notes[id:q]: teacher comments; pending: a comment typed before its score
 const draft = { setId: null, picks: [], title: '', minutes: '', show: true }; // the Set up screen, kept while the page re-renders
@@ -70,10 +70,6 @@ function onTstate(m) {
   }
   if (saved() && T.state === 'ended' && !saved().ended) saveDef({ ended: true, released: !!T.released });
   if (!had) { tab = T.state === 'ended' && T.hasDraw ? 'grade' : 'students'; gq = Math.max(0, T.qs.findIndex(q => q.kind === 'draw')); T.qs.forEach((q, i) => q.kind === 'draw' && ws.send({ t: 'tget', q: i })); }
-  // the last drawing just got scored: students still see "your teacher is still grading" until the teacher releases, so say so
-  const allGraded = !!stu.length && stu.every(s => s.graded), waitingOnYou = T.state === 'ended' && T.showScores && T.hasDraw && !T.released;
-  if (waitingOnYou && allGraded && !wasAllGraded) toast('All drawings are scored. Students can\'t see their scores until you release them.', { label: 'Release now', f: () => ws.send({ t: 'trelease', on: true }), ms: 15000 });
-  wasAllGraded = allGraded;
   const sig = T.state + '|' + !!T.released;
   if (had && lastSig.startsWith('open') && T.state === 'ended' && T.hasDraw) { tab = 'grade'; gq = Math.max(0, T.qs.findIndex(q => q.kind === 'draw')); } // the test just ended: drawings are next
   if (had && sig !== lastSig && T.state === 'ended') T.qs.forEach((q, i) => q.kind === 'draw' && ws.send({ t: 'tget', q: i })); // answers are final now
@@ -126,12 +122,12 @@ function render() {
   if (!ended && T.left != null) act.append(h('span', { className: 'tclock', id: 'tclock', title: 'Time left' }));
   if (!ended) act.append(h('button', { className: 'b pri', textContent: 'End test', onclick: endTest }));
   else {
-    act.append(h('button', { className: 'b' + (T.released ? '' : ' pri'), textContent: T.released ? 'Hide scores from students' : 'Release scores to students', onclick: () => ws.send({ t: 'trelease', on: !T.released }) }));
     act.append(h('button', { className: 'b', textContent: 'Close test', onclick: closeTest }));
   }
   head.append(act); w.append(head);
   if (ended && !T.showScores) w.append(h('div', { className: 'tnote', textContent: 'This test was set so students do not see their scores.' }));
-  if (ended && T.showScores) w.append(h('div', { className: 'tnote' + (T.released || !T.hasDraw ? '' : ' warn'), textContent: T.released ? 'Scores are released. Each student sees only their own total, never which questions they missed.' : T.hasDraw ? (stu.length && stu.every(s => s.graded) ? 'All drawings are scored, but students still see "your teacher is still grading" until you click "Release scores to students".' : 'Students see "your teacher is still grading". Score the drawings, then click "Release scores to students".') : 'This test has no drawing questions, so students saw their score as soon as they handed in.' }));
+  if (!T.showScores) w.append(h('div', { className: 'tnote', textContent: 'This test was set so students do not see their scores.' }));
+  else w.append(h('div', { className: 'tnote', textContent: T.hasDraw ? 'Students see their score and how each question went as soon as they hand in. A drawing you have not scored yet shows as "not graded yet", and their page updates when you score it.' : 'Students see their score and how each question went as soon as they hand in.' }));
   const tabs = h('div', { className: 'ttabs', role: 'tablist' });
   [['students', 'Students'], ['grade', 'Grade questions'], ['results', 'Results']].forEach(([id, label]) => tabs.append(h('button', { textContent: label, className: tab === id ? 'on' : '', role: 'tab', 'aria-selected': String(tab === id), onclick: () => { tab = id; if (id === 'grade') ws.send({ t: 'tget', q: gq }); render(); } })));
   w.append(tabs);
