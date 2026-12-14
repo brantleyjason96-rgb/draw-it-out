@@ -1,6 +1,6 @@
 # Grading plan (this version): close the test, finish later from the Gradebook
 
-Status: **plan only, nothing built yet.** Mock-ups: `mockups/grading-b-gradebook-first.html` (clickable) and the canvas "Test and grading workflow" (also shows the option that was not chosen, concept A). Builds on `ASSESSMENT_PLAN.md`.
+Status: **steps 1 to 3 built** (saved-on-this-computer status and a safer Close test; the Gradebook to-do card; drawings and the Results tab hidden). Remaining: final read-through and any changes from using it. Mock-ups: `mockups/grading-b-gradebook-first.html` (clickable) and the canvas "Test and grading workflow" (also shows the option that was not chosen, concept A). Builds on `ASSESSMENT_PLAN.md`.
 
 ## Decisions
 - Grading and finishing happen **on the same school computer** that ran the test.

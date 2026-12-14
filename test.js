@@ -2063,5 +2063,14 @@ await test('gradebook: the newest test\'s to-do card comes first, and with no ho
   assert.ok(fs.readFileSync('public/gradebook.css', 'utf8').includes('.todo{'), 'the card is styled');
 });
 
+await test('tests: drawing questions are not part of a test in this version, and there is no Results tab', () => {
+  const src = fs.readFileSync('public/tests.js', 'utf8');
+  assert.ok(src.includes("on: kindOf(q) !== 'draw'") && src.includes("draft.picks[i].on && kindOf(q) !== 'draw'"), 'a Draw question is not picked and is never sent to the server');
+  assert.ok(src.includes('disabled: k === \'draw\'') && src.includes('Draw · not in tests yet'), 'and the setup screen says why');
+  assert.ok(src.includes("[['students', 'Students'], ...(T.hasDraw ? [['grade', 'Grade questions']] : [])]"), 'no Results tab; Grade questions only for a test that already has drawings');
+  assert.ok(src.includes("href: '/gradebook?code=' + code, textContent: 'Gradebook'"), 'Past tests link to the Gradebook');
+  assert.ok(src.includes('function renderGrade()') && src.includes('function captureDraws()') || src.includes('async function captureDraws()'), 'the drawing code is switched off, not deleted');
+});
+
 console.log(pass + ' passed'); srv.kill();
 

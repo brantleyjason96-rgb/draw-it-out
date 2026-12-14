@@ -155,11 +155,11 @@ function render() {
   if (!T.showScores) w.append(h('div', { className: 'tnote', textContent: 'This test was set so students do not see their scores.' }));
   else w.append(h('div', { className: 'tnote', textContent: T.hasDraw ? 'Students see their score and how each question went as soon as they hand in. A drawing you have not scored yet shows as "not graded yet", and their page updates when you score it.' : 'Students see their score and how each question went as soon as they hand in.' }));
   const tabs = h('div', { className: 'ttabs', role: 'tablist' });
-  [['students', 'Students'], ['grade', 'Grade questions'], ['results', 'Results']].forEach(([id, label]) => tabs.append(h('button', { textContent: label, className: tab === id ? 'on' : '', role: 'tab', 'aria-selected': String(tab === id), onclick: () => { tab = id; if (id === 'grade') ws.send({ t: 'tget', q: gq }); render(); } })));
-  w.append(tabs);
+  [['students', 'Students'], ...(T.hasDraw ? [['grade', 'Grade questions']] : [])].forEach(([id, label]) => tabs.append(h('button', { textContent: label, className: tab === id ? 'on' : '', role: 'tab', 'aria-selected': String(tab === id), onclick: () => { tab = id; if (id === 'grade') ws.send({ t: 'tget', q: gq }); render(); } })));
+  if (T.hasDraw) w.append(tabs); // one tab is no tab: the Gradebook is where totals live now
   const body = h('div', { id: 'tbody', className: 'twrap' }); w.append(body);
   main.replaceChildren(w);
-  if (tab === 'students') renderStudents(body); else if (tab === 'grade') renderGrade(); else renderResults(body);
+  if (tab === 'grade' && T.hasDraw) renderGrade(); else renderStudents(body);
   tickClock(); paintSave();
 }
 setInterval(tickClock, 1000);
@@ -175,12 +175,12 @@ function setup() {
   const w = h('div', { className: 'twrap' });
   const set = setById(draft.setId) || activeSet(); draft.setId = set.id;
   if (!draft.picks.length || draft.picks.set !== set.id) {
-    draft.picks = set.questions.map(q => ({ on: true, pts: defPts(q) })); draft.picks.set = set.id;
+    draft.picks = set.questions.map(q => ({ on: kindOf(q) !== 'draw', pts: defPts(q) })); // drawing questions are not in tests in this version draft.picks.set = set.id;
     if (!draft.title) draft.title = set.name;
   }
   const qs = set.questions;
   const card = h('div', { className: 'tcard' }, h('h2', { textContent: 'Give a test' }),
-    h('p', { className: 'tnote', textContent: 'Students join with your class code as usual. Each one works through the questions at their own pace and hands in. Sort and Place it questions score themselves. You score the drawings.' }));
+    h('p', { className: 'tnote', textContent: 'Students join with your class code as usual. Each one works through the questions at their own pace and hands in. Sort and Place it questions score themselves, so there is nothing for you to grade by hand.' }));
   const sel = h('select', { className: 'inp', id: 'tset', onchange: e => { draft.setId = e.target.value; draft.title = ''; draft.picks = []; setup(); } });
   sets.forEach(s => sel.append(h('option', { value: s.id, textContent: s.name + ' (' + s.questions.length + ')', selected: s.id === set.id })));
   const title = h('input', { className: 'inp', id: 'ttitle', value: draft.title, maxLength: 80, oninput: e => (draft.title = e.target.value) });
@@ -192,22 +192,22 @@ function setup() {
   const sum = h('div', { className: 'tnote', id: 'tsum' });
   const list = h('div', { className: 'qpick' });
   const upd = () => {
-    const on = qs.filter((q, i) => draft.picks[i].on), pts = on.reduce((a, q) => a + draft.picks[qs.indexOf(q)].pts, 0), dr = on.filter(q => kindOf(q) === 'draw').length;
+    const on = qs.filter((q, i) => draft.picks[i].on && kindOf(q) !== 'draw'), pts = on.reduce((a, q) => a + draft.picks[qs.indexOf(q)].pts, 0), dr = on.filter(q => kindOf(q) === 'draw').length;
     sum.textContent = on.length + ' of ' + qs.length + ' questions · ' + num(pts) + ' points' + (dr ? ' · you will score ' + dr + ' drawing' + (dr === 1 ? '' : 's') : ' · scores itself, nothing for you to grade');
     go.disabled = !on.length || !connected;
   };
   setupUpd = () => upd();
   qs.forEach((q, i) => {
     const k = kindOf(q), p = draft.picks[i];
-    const cb = h('input', { type: 'checkbox', checked: p.on, "aria-label": 'Include question ' + (i + 1), onchange: e => { p.on = e.target.checked; row.classList.toggle('off', !p.on); upd(); } });
+    const cb = h('input', { type: 'checkbox', checked: p.on, disabled: k === 'draw', title: k === 'draw' ? 'Draw questions are not in tests yet' : '', "aria-label": 'Include question ' + (i + 1), onchange: e => { p.on = e.target.checked; row.classList.toggle('off', !p.on); upd(); } });
     const pts = h('input', { className: 'inp pts', type: 'number', min: 0.5, max: 100, step: 0.5, value: p.pts, "aria-label": 'Points for question ' + (i + 1), oninput: e => { const v = +e.target.value; if (v >= .5 && v <= 100) { p.pts = Math.round(v * 2) / 2; upd(); } } });
-    const row = h('div', { className: 'qp' + (p.on ? '' : ' off') }, cb, h('div', { className: 'qx', textContent: (i + 1) + '.  ' + (plain(q.question) || '(no words)') }), h('span', { className: 'kchip ' + (k === 'draw' ? 'draw' : 'auto'), textContent: KIND[k] + (k === 'draw' ? ' · you score' : ' · auto') }), h('label', { className: 'trow', style: 'gap:6px' }, pts, h('span', { textContent: 'pts', className: 'tnote', style: 'padding:0;background:none' })));
+    const row = h('div', { className: 'qp' + (p.on ? '' : ' off') }, cb, h('div', { className: 'qx', textContent: (i + 1) + '.  ' + (plain(q.question) || '(no words)') }), h('span', { className: 'kchip ' + (k === 'draw' ? 'draw' : 'auto'), textContent: k === 'draw' ? 'Draw · not in tests yet' : KIND[k] + ' · scores itself' }), h('label', { className: 'trow', style: 'gap:6px' }, pts, h('span', { textContent: 'pts', className: 'tnote', style: 'padding:0;background:none' })));
     list.append(row);
   });
   const go = h('button', { className: 'b pri big', textContent: 'Start test', onclick: () => start(set) });
   const show = h('input', { type: 'checkbox', id: 'tshow', checked: draft.show, onchange: e => (draft.show = e.target.checked) });
   card.append(qs.length ? list : h('p', { className: 'empty', textContent: 'This set has no questions yet. Add some on the Question sets page.' }), sum,
-    h('label', { className: 'trow', htmlFor: 'tshow', style: 'gap:8px' }, show, 'Students see their score after they hand in (and after you score their drawings). They never see which questions they missed.'),
+    h('label', { className: 'trow', htmlFor: 'tshow', style: 'gap:8px' }, show, 'Students see their score and how each question went when they hand in.'),
     h('div', { className: 'trow sp' }, h('span', { className: 'tnote', id: 'there' }), go));
   if (forgot) w.append(forgotCard());
   w.append(card); upd();
@@ -218,7 +218,7 @@ function hereNote() { const n = $('#there'); if (n) n.textContent = here ? here 
 function start(set) {
   const qs = set.questions, out = [];
   const tags = []; // each included question's tags (set tags plus its own), for the Dashboard: kept on this computer, never sent to the server
-  qs.forEach((q, i) => { if (draft.picks[i].on) { out.push({ ...qPayload(q), pts: draft.picks[i].pts }); tags.push(SK.tagsOf(q, set)); } });
+  qs.forEach((q, i) => { if (draft.picks[i].on && kindOf(q) !== 'draw') { out.push({ ...qPayload(q), pts: draft.picks[i].pts }); tags.push(SK.tagsOf(q, set)); } });
   if (!out.length) return;
   const minutes = +draft.minutes > 0 ? Math.min(180, Math.round(+draft.minutes)) : 0;
   const def = { id: Math.random().toString(36).slice(2, 12), title: draft.title.trim() || set.name, qs: out, minutes, showScores: draft.show, at: Date.now() };
@@ -303,7 +303,7 @@ function renderStudents(body) {
       h('td', {}, h('div', { className: 'tbar' + (s.done ? ' done' : '') }, h('i', { style: 'width:' + Math.round(100 * s.answered / n) + '%' })), h('small', { className: 'off', textContent: s.answered + ' of ' + n + ' answered' })),
       h('td', {}, status), h('td', { className: 'n', textContent: num(s.total) + ' / ' + num(s.of) + (s.graded ? '' : '*') }), h('td', {}, act)));
   });
-  body.append(h('table', { className: 'ttable' }, h('thead', {}, h('tr', {}, ...['Student', 'Progress', 'Status', 'Score so far', ''].map((t, i) => h('th', { className: i === 3 ? 'n' : '', textContent: t })))), tb),
+  body.append(h('table', { className: 'ttable' }, h('thead', {}, h('tr', {}, ...['Student', 'Progress', 'Status', T.hasDraw ? 'Score so far' : 'Score', ''].map((t, i) => h('th', { className: i === 3 ? 'n' : '', textContent: t })))), tb),
     h('p', { className: 'tnote', textContent: '* a drawing here has not been scored yet, so the total is not final.' }));
 }
 function endTest() {
@@ -343,6 +343,7 @@ async function closeTest() {
   if (!await ask((un ? un + ' student' + (un === 1 ? ' has' : 's have') + ' not handed in. Their answers so far are counted. ' : '') + 'Every score is saved on this computer, a CSV copy goes to your Downloads, and students go back to the class.', { title: 'Close this test?', ok: 'Close test', cancel: 'Not yet' })) return;
   // 1. the server's latest scores, so the saved copy is final
   if (!await finalState() && !await ask('The server did not answer, so the last scores cannot be checked. The copy saved on this computer' + (savedAt ? ' at ' + new Date(savedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '') + ' is what the Gradebook will use.', { title: 'Close without the latest scores?', ok: 'Close anyway', cancel: 'Wait', danger: true })) return;
+  if (T.hasDraw) await captureDraws(); // only a test that was started with drawings before they were taken out
   // 2. saved in this browser, and confirmed. If it cannot be saved the test stays open: the server still has the scores.
   T.closedHere = true;
   if (!await flush()) { T.closedHere = false; return tell('The scores could not be saved in this browser, so the test was not closed. Use Back up everything, free some space, and try again.', { title: 'Not closed' }); }
@@ -471,8 +472,8 @@ function pastCard() {
   past.forEach(r => {
     const ok = r.students.filter(s => s.graded), avg = ok.length ? ok.reduce((a, s) => a + s.total, 0) / ok.length : null, d = new Date(r.at);
     c.append(h('div', { className: 'trow sp', style: 'border-top:1px solid var(--line);padding-top:10px' },
-      h('div', {}, h('b', { textContent: r.title }), h('div', { className: 'tnote', style: 'padding:0;background:none', textContent: d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) + ' · ' + r.students.length + ' students' + (avg == null ? '' : ' · average ' + pct(avg, ok[0].of)) })),
-      h('button', { className: 'b sm', textContent: 'View', onclick: () => viewPast(r) })));
+      h('div', {}, h('b', { textContent: r.title }), h('div', { className: 'tnote', style: 'padding:0;background:none', textContent: d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) + ' · ' + r.students.length + (r.students.length === 1 ? ' student' : ' students') + (avg == null ? '' : ' · average ' + pct(avg, ok[0].of)) })),
+      h('div', { className: 'trow', style: 'gap:6px' }, h('a', { className: 'b sm', href: '/gradebook?code=' + code, textContent: 'Gradebook', style: 'text-decoration:none' }), h('button', { className: 'b sm', textContent: 'View', onclick: () => viewPast(r) }))));
   });
   return c;
 }
