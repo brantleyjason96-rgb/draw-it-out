@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mock-up A: one test page, four steps</title>
+<link rel="stylesheet" href="../public/tokens.css">
+<link rel="stylesheet" href="grading-shared.css">
+</head>
+<body>
+<div class="mock gut"><b>Mock-up A · One test page, four steps.</b>
+ <span class="mseg" role="group" aria-label="Screen">
+  <button type="button" aria-pressed="true" data-s="s1">1 · During class</button>
+  <button type="button" aria-pressed="false" data-s="s2">2 · Close test</button>
+  <button type="button" aria-pressed="false" data-s="s3">3 · Later today: Part A</button>
+  <button type="button" aria-pressed="false" data-s="s4">4 · Later today: Skyward</button>
+ </span>
+ <span>Sort and Place It questions only (no drawings). Made-up names.</span></div>
+
+<div class="tb gut"><b>Draw It Out</b><span class="cls">3rd hour · ABC123</span><span class="sp"></span><a href="#">Class</a><a class="on" href="#">Tests</a><a href="#">Gradebook</a></div>
+
+<main>
+<!-- ============ 1 · DURING CLASS ============ -->
+<section id="s1">
+ <div class="head"><div><h1>Unit 4 Test: Plate Boundaries</h1><div class="row" style="margin-top:8px"><span class="chip good">Open</span><span class="mut">3 questions · 25 points · 14 min left</span></div></div>
+  <button class="b pri big" type="button" data-go="s2">Close test</button></div>
+ <ol class="steps"><li class="now" data-n="1">Give the test<small>students are working</small></li><li data-n="2">Close test<small>saves scores here</small></li><li data-n="3">Add Part A<small>optional</small></li><li data-n="4">Enter in Skyward<small>copy and tick</small></li></ol>
+ <div class="tiles">
+  <div class="tile good"><b>22 of 28</b>Handed in<small>6 still working</small></div>
+  <div class="tile"><b>4</b>Working now<small>median 2 of 3 answered</small></div>
+  <div class="tile warn"><b>2</b>Need a look<small>1 quiet · 1 not joined</small></div>
+  <div class="tile"><b>14 min</b>Time left<small>students may hand in early</small></div>
+ </div>
+ <div class="note" style="margin-bottom:14px">Sort and Place It questions score themselves, so there is <b>nothing to grade by hand</b>. When you close the test, every score is saved on this computer.</div>
+ <table><thead><tr><th>Student</th><th>Questions</th><th>Status</th><th></th></tr></thead><tbody>
+  <tr><td class="nm">Hana P.</td><td><div class="dots"><i class="on"></i><i class="cur"></i><i></i></div></td><td><span class="chip bad">Quiet 4 min</span></td><td><button class="b sm" type="button">+5 min</button></td></tr>
+  <tr><td class="nm">Ivan O.</td><td><div class="dots"><i class="on"></i><i class="on"></i><i class="cur"></i></div></td><td><span class="chip warn">Working</span></td><td><button class="b sm" type="button">+5 min</button></td></tr>
+  <tr><td class="nm">Ava M.</td><td><div class="dots"><i class="on"></i><i class="on"></i><i class="on"></i></div></td><td><span class="chip good">Handed in</span></td><td></td></tr>
+  <tr><td class="nm">Ben T.</td><td><div class="dots"><i class="on"></i><i class="on"></i><i class="on"></i></div></td><td><span class="chip good">Handed in</span></td><td></td></tr>
+  <tr><td class="nm mut" colspan="4">… 24 more students</td></tr>
+ </tbody></table>
+</section>
+
+<!-- ============ 2 · CLOSE TEST ============ -->
+<section id="s2" hidden>
+ <div class="head"><div><h1>Unit 4 Test: Plate Boundaries</h1><div class="row" style="margin-top:8px"><span class="chip good">Closed · saved on this computer</span><span class="mut">Today, 9:52 am</span></div></div></div>
+ <ol class="steps"><li class="done" data-n="1">Give the test<small>done</small></li><li class="done" data-n="2">Close test<small>scores saved</small></li><li class="now" data-n="3">Add Part A<small>when you are ready</small></li><li data-n="4">Enter in Skyward<small>copy and tick</small></li></ol>
+ <div class="card"><h2>Done for now. Everything is saved.</h2>
+  <p class="mut" style="margin:0 0 14px">You can close this laptop. Nothing else depends on the server, so it does not matter if it restarts. Pick this up whenever you like: <b>Tests → Unit 4 Test</b>.</p>
+  <div class="row"><button class="b pri" type="button" data-go="s3">Add Part A now</button><button class="b" type="button" data-go="s4">Skip to scores</button><button class="b" type="button">Back up everything</button></div></div>
+ <div class="card"><h2>How the class did</h2><p class="mut" style="margin:0 0 12px">26 of 28 handed in · average <b>19.4 of 25 (78%)</b></p>
+  <table><thead><tr><th>Question</th><th>Class average</th><th class="n">Points</th></tr></thead><tbody>
+   <tr><td>1 · Sort: Plate boundaries</td><td><div class="bar"><i style="width:82%"></i></div></td><td class="n">8.2 / 10</td></tr>
+   <tr><td>2 · Place it: Convergent arrows</td><td><div class="bar low"><i style="width:61%"></i></div></td><td class="n">4.9 / 8 <span class="chip warn" style="margin-left:6px">Weakest</span></td></tr>
+   <tr><td>3 · Place it: Divergent arrows</td><td><div class="bar"><i style="width:74%"></i></div></td><td class="n">5.2 / 7</td></tr>
+  </tbody></table></div>
+ <div class="scrim" id="dlg1"><div class="dlg" role="dialog" aria-labelledby="dt"><h2 id="dt">Close this test?</h2>
+  <p style="margin:0">2 students have not handed in. Their answers so far are counted.</p>
+  <ul class="ticks"><li>Every score is saved on this computer</li><li>A CSV copy goes to your Downloads</li><li>Students go back to the class</li></ul>
+  <div class="row" style="justify-content:flex-end"><button class="b" type="button" data-hide="dlg1">Not yet</button><button class="b pri" type="button" data-hide="dlg1">Close test</button></div></div></div>
+</section>
+
+<!-- ============ 3 · LATER TODAY: PART A ============ -->
+<section id="s3" hidden>
+ <div class="head"><div><h1>Unit 4 Test: Plate Boundaries</h1><div class="row" style="margin-top:8px"><span class="chip good">Closed</span><span class="mut">3rd hour · 26 of 28 handed in</span></div></div></div>
+ <ol class="steps"><li class="done" data-n="1">Give the test<small>done</small></li><li class="done" data-n="2">Close test<small>done</small></li><li class="now" data-n="3">Add Part A<small>Google Form scores</small></li><li data-n="4">Enter in Skyward<small>copy and tick</small></li></ol>
+ <div class="card"><h2>Add Part A (Google Form)</h2>
+  <p class="mut" style="margin:0 0 12px">Choose the Form's results file. It is read on this computer and matched to your class list by email. Nothing is uploaded.</p>
+  <div class="drop"><b>unit-4-quiz-results.csv</b><div class="mut">chosen · 20 points possible</div></div>
+  <div class="row" style="margin:14px 0 4px"><span class="chip good">27 matched</span><span class="chip warn">1 to check</span><span class="chip">1 on your list, not in the file</span></div>
+  <table style="margin-top:10px"><thead><tr><th>Check this one</th><th>Suggested student</th><th></th></tr></thead><tbody>
+   <tr><td>2 rows for "k.lewis" · latest used</td><td>Kai L.</td><td><button class="b sm" type="button">Looks right</button> <button class="b sm" type="button">Pick someone else</button></td></tr></tbody></table>
+  <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="b" type="button">Cancel</button><button class="b pri" type="button" data-go="s4">Add Part A</button></div></div>
+ <p class="note">Part A and Part B are simply added. A total shows only when both parts are in, so a missing part is never counted as a zero.</p>
+</section>
+
+<!-- ============ 4 · LATER TODAY: SKYWARD ============ -->
+<section id="s4" hidden>
+ <div class="head"><div><h1>Unit 4 Test: Plate Boundaries</h1><div class="row" style="margin-top:8px"><span class="chip good">Closed</span><span class="mut">3rd hour</span></div></div>
+  <div class="row"><button class="b" type="button">Copy totals</button><button class="b" type="button">Download CSV</button></div></div>
+ <ol class="steps"><li class="done" data-n="1">Give the test<small>done</small></li><li class="done" data-n="2">Close test<small>done</small></li><li class="done" data-n="3">Add Part A<small>imported</small></li><li class="now" data-n="4">Enter in Skyward<small id="cnt">3 of 28 entered</small></li></ol>
+ <table><thead><tr><th>Student</th><th class="n"><span class="pill-b">A</span>Part A /20</th><th class="n"><span class="pill-b">B</span>Part B /25</th><th class="n">Total /45</th><th class="n">%</th><th>Entered</th></tr></thead><tbody id="tbody">
+  <tr><td class="nm">Ava M.</td><td class="n">17</td><td class="n">22</td><td class="n tot">39</td><td class="n">87%</td><td><input class="chk" type="checkbox" checked aria-label="Entered: Ava M."></td></tr>
+  <tr><td class="nm">Ben T.</td><td class="n">15</td><td class="n">19</td><td class="n tot">34</td><td class="n">76%</td><td><input class="chk" type="checkbox" checked aria-label="Entered: Ben T."></td></tr>
+  <tr><td class="nm">Carlos R.</td><td class="n">12</td><td class="n">14.5</td><td class="n tot">26.5</td><td class="n">59%</td><td><input class="chk" type="checkbox" checked aria-label="Entered: Carlos R."></td></tr>
+  <tr><td class="nm">Dina K.</td><td class="n">19</td><td class="n">23</td><td class="n tot">42</td><td class="n">93%</td><td><input class="chk" type="checkbox" aria-label="Entered: Dina K."></td></tr>
+  <tr><td class="nm">Eli S.</td><td class="n"><span class="chip warn">Missing Part A</span></td><td class="n">18</td><td class="n tot mut">–</td><td class="n">–</td><td></td></tr>
+  <tr><td class="nm">Fatima A.</td><td class="n">16</td><td class="n">20.5</td><td class="n tot">36.5</td><td class="n">81%</td><td><input class="chk" type="checkbox" aria-label="Entered: Fatima A."></td></tr>
+  <tr><td class="nm">Gabe L.</td><td class="n">20</td><td class="n">25</td><td class="n tot">45</td><td class="n">100%</td><td><input class="chk" type="checkbox" aria-label="Entered: Gabe L."></td></tr>
+  <tr><td class="nm mut" colspan="6">… 21 more students</td></tr>
+ </tbody></table>
+ <p class="mut" style="margin-top:10px">Class average of finished totals: <b>34.8 of 45 (77%)</b></p>
+</section>
+</main>
+<script>
+const show = id => { document.querySelectorAll('main section').forEach(s => (s.hidden = s.id !== id));
+  document.querySelectorAll('.mseg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.s === id)));
+  if (id === 's2') document.getElementById('dlg1').hidden = false; window.scrollTo(0, 0); };
+document.querySelectorAll('[data-s]').forEach(b => (b.onclick = () => show(b.dataset.s)));
+document.querySelectorAll('[data-go]').forEach(b => (b.onclick = () => show(b.dataset.go)));
+document.querySelectorAll('[data-hide]').forEach(b => (b.onclick = () => (document.getElementById(b.dataset.hide).hidden = true)));
+const upd = () => { document.getElementById('cnt').textContent = document.querySelectorAll('#tbody .chk:checked').length + ' of 28 entered'; };
+document.querySelectorAll('#tbody .chk').forEach(c => c.addEventListener('change', upd));
+</script>
+</body>
+</html>
