@@ -2041,5 +2041,17 @@ await test('tests: after a server restart the teacher page starts the same test 
   const ev = await evil.wait('joined'); assert.deepEqual(ev.sort, {}, 'placements are checked against the question'); assert.equal(ev.test.answered.join(), 'false,false,false', 'junk objects are dropped');
 });
 
+await test('tests: close waits for the latest scores and a confirmed save, and an ended test is never started again after a server restart', () => {
+  const src = fs.readFileSync('public/tests.js', 'utf8'), tc = fs.readFileSync('public/tcommon.js', 'utf8');
+  const close = src.slice(src.indexOf('async function closeTest()'), src.indexOf('// ---- 3. grading ----'));
+  assert.ok(close.indexOf('finalState()') > 0 && close.indexOf('finalState()') < close.indexOf('await flush()') && close.indexOf('await flush()') < close.indexOf("ws.send({ t: 'tclose' })"), 'ask the server, then save, then close');
+  assert.ok(/if \(!await flush\(\)\) \{[^}]*return tell\(/.test(close), 'a failed save keeps the test open and says so');
+  assert.ok(close.includes('downloadResults(record())'), 'every Close test saves a CSV');
+  assert.ok(/if \(d\.ended\) \{ forgot = d; store\.removeItem\(DEF\); return false; \}/.test(src), 'a test that had ended is not restarted on the server');
+  assert.ok(src.includes("if (!r.students.length && old && old.students && old.students.length)"), 'a record with students is never replaced by one with none');
+  assert.ok(src.includes("id: 'tsave'") && src.includes('Saved on this computer at '), 'the page shows when it was last saved');
+  assert.ok(/closed: !!r\.closed/.test(tc), 'a restored backup keeps which tests were closed');
+});
+
 console.log(pass + ' passed'); srv.kill();
 
