@@ -5,7 +5,7 @@
 //
 // Rules this file keeps:
 //  - the answer key stays on the server and goes to teacher pages only (students get the question exactly as in a live lesson);
-//  - a student is only ever sent their own score, never which questions were wrong, and never the key;
+//  - a student is only ever sent their own score and how each of their own questions went (never the key's coordinates, never other students);
 //  - while a test exists, students' answers go to the test (never to the live-lesson handlers), and nothing about them is
 //    broadcast to the projector or other students; hosts get a small progress summary instead.
 //
@@ -46,14 +46,29 @@ export function makeTests(d) {
   }
   const leftFor = (t, s) => (t.endsAt ? Math.max(0, t.endsAt + (s.tx || 0) - Date.now()) : null);
   const expired = (t, s) => !!t.endsAt && Date.now() > t.endsAt + (s.tx || 0) + 4000; // 4 seconds of grace for strokes already on their way
-  // a student's own view of the test: no key, no right/wrong, a score only when the teacher's rules allow it
+  // a student's own view of the test. Once they hand in they see their score, and for each question how it went and why
+  // (the cards or pieces they missed, or the teacher's comment on a drawing). A drawing the teacher has not scored yet is "pending",
+  // and the page updates by itself when it is. Never the key's coordinates.
+  function results(t, s) {
+    return t.qs.map((Q, i) => {
+      const p = qScore(t, i, s), a = (s.ta && s.ta[i]) || { objs: [], sort: {}, pl: {} };
+      const o = { kind: Q.kind, q: plain(Q.q.question).slice(0, 120), pts: p.pts, of: p.of, st: p.pts === null ? 'pending' : p.pts >= p.of ? 'right' : p.pts > 0 ? 'part' : 'wrong' };
+      if (Q.kind === 'sort') {
+        const lane = id => (Q.q.sort.lanes.find(l => l.id === id) || {}).name || '';
+        o.right = p.right; o.total = p.total; o.miss = Q.q.sort.cards.filter(c => a.sort[c.id] !== Q.key.lane[c.id]).map(c => ({ t: c.text, to: lane(Q.key.lane[c.id]) }));
+      } else if (Q.kind === 'pieces') {
+        o.right = p.right; o.total = p.total; o.miss = Q.q.model.pieces.filter(pc => !pieceRight(rv(t, i), pc.id, a.pl[pc.id])).map(pc => ({ t: pc.label }));
+      } else { o.c = p.c || ''; o.blank = !!p.blank; }
+      return o;
+    });
+  }
   function view(r, s) {
     const t = r.test; if (!t) return null;
-    const tot = totalOf(t, s), shown = t.showScores && s.tdone && (autoOnly(t) || t.released) && tot.graded;
+    const tot = totalOf(t, s), shown = t.showScores && s.tdone;
     return {
       id: t.id, title: t.title, state: t.state, n: t.qs.length, qs: t.qs.map(q => ({ kind: q.kind, pts: q.pts })), cur: s.tcur || 0, done: !!s.tdone,
       answered: t.qs.map((Q, i) => hasAnswer(Q, s.ta && s.ta[i])), left: leftFor(t, s),
-      score: shown ? { pts: tot.pts, of: tot.of } : null, waiting: !!(t.showScores && s.tdone && !shown)
+      score: shown ? { pts: tot.pts, of: tot.of, pending: tot.per.filter(p => p.pts === null).length } : null, res: shown ? results(t, s) : null
     };
   }
   // the message that (re)builds a student's page on the question they are now on
@@ -193,7 +208,7 @@ export function makeTests(d) {
       else if (isNum(m.p) && m.p >= 0 && m.p <= t.qs[i].pts) s.tsc[i] = { p: Math.round(m.p * 2) / 2, c: cstr(m.c, 300) };
       else return true;
       toHosts(r, { t: 'tscored', id: s.id, q: i, p: s.tsc[i] ? s.tsc[i].p : null, c: s.tsc[i] ? s.tsc[i].c : '' });
-      if (t.released && s.tdone) tellStudent(r, s);
+      if (s.tdone) tellStudent(r, s); // the student's page updates when a drawing gets scored
       changed(r);
     } else if (m.t === 'tget') { // everything the teacher needs to grade one question across the class
       const i = m.q; if (!Number.isInteger(i) || i < 0 || i >= t.qs.length) return true;

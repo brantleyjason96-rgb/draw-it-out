@@ -1,7 +1,7 @@
 // The student side of a test (index.html). Needs i18n.js (LANG) and timerkit.js (TK).
 // While a test is open the page works as it always does (draw, sort, place pieces); this file adds the strip with the question
 // numbers and the Hand in button, and the screen a student sees after handing in. The server decides what a student may see:
-// a score only when the teacher's rules allow it, never which questions were wrong.
+// a score and how each question went once they hand in (a drawing not graded yet is marked as such).
 const TS = (() => {
   let test = null, send = () => {}, grab = () => null, confirming = false, sentEnd = false, bar = null, ov = null, opener = null, ready = false;
   const synced = {}; // test ids this page has already sent its copy for (so a refused copy is never sent again)
@@ -49,6 +49,28 @@ const TS = (() => {
     const on = list.querySelector('.on'); if (on && on.scrollIntoView) on.scrollIntoView({ inline: 'nearest', block: 'nearest' });
   }
 
+  // one line per question: how it went, and why (the teacher's comment on a drawing, or the cards / pieces that were missed)
+  const MARK = { right: ['\u2713', 'Correct'], part: ['\u25D0', 'Partly right'], wrong: ['\u2717', 'Not right'], pending: ['\u2026', 'Not graded yet'] };
+  function results(res) {
+    const ul = mk('ul', 'tres');
+    res.forEach((r, i) => {
+      const m = MARK[r.st], li = mk('li', 'tr-' + r.st), head = mk('div', 'trh');
+      head.append(mk('span', 'tmk', m[0]), mk('b', null, t('Question') + ' ' + (i + 1) + ': ' + t(m[1])), mk('span', 'tpt', r.pts == null ? '' : num(r.pts) + ' / ' + num(r.of)));
+      li.append(head);
+      if (r.q) li.append(mk('div', 'tq', r.q));
+      if (r.kind === 'draw') {
+        if (r.blank) li.append(mk('div', 'tw', t('No drawing was handed in.')));
+        else if (r.c) li.append(mk('div', 'tw', t('Your teacher wrote:') + ' ' + r.c));
+        else if (r.st === 'pending') li.append(mk('div', 'tw', t('Your teacher has not graded this drawing yet.')));
+      } else if (r.miss && r.miss.length) {
+        li.append(mk('div', 'tw', r.kind === 'sort' ? t('These belong somewhere else:') : t('These were not in the right place:')));
+        const mu = mk('ul', 'tmiss'); r.miss.forEach(x => mu.append(mk('li', null, r.kind === 'sort' && x.to ? x.t + ' \u2192 ' + x.to : x.t))); li.append(mu);
+      }
+      ul.append(li);
+    });
+    return ul;
+  }
+
   function card() {
     ov.textContent = '';
     const c = mk('div', 'tcard');
@@ -65,9 +87,10 @@ const TS = (() => {
       if (test.score) {
         const s = mk('div', 'tscore'); s.append(mk('b', null, num(test.score.pts)), mk('span', null, ' / ' + num(test.score.of) + ' ' + t('points')));
         c.append(mk('p', 'tsm', t('Your score')), s);
-      } else if (test.waiting) c.append(mk('p', null, t('Your teacher is still grading your drawing. Your score will show here when it is ready.')), mk('p', 'tsm', t('Keep this page open.')));
-      else c.append(mk('p', null, t('Your teacher has your test.')));
-      if (test.score || !test.waiting) c.append(mk('p', 'tsm', t('You can close this page.')));
+        if (test.score.pending) c.append(mk('p', 'tnote', t('Your teacher has not graded every drawing yet, so this score may go up. It will update on this page.')));
+        if (test.res) c.append(results(test.res));
+        c.append(mk('p', 'tsm', t('You can close this page.')));
+      } else c.append(mk('p', null, t('Your teacher has your test.')), mk('p', 'tsm', t('You can close this page.')));
     }
     ov.append(c);
   }

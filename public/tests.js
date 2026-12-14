@@ -122,12 +122,12 @@ function render() {
   if (!ended && T.left != null) act.append(h('span', { className: 'tclock', id: 'tclock', title: 'Time left' }));
   if (!ended) act.append(h('button', { className: 'b pri', textContent: 'End test', onclick: endTest }));
   else {
-    act.append(h('button', { className: 'b' + (T.released ? '' : ' pri'), textContent: T.released ? 'Hide scores from students' : 'Release scores to students', onclick: () => ws.send({ t: 'trelease', on: !T.released }) }));
     act.append(h('button', { className: 'b', textContent: 'Close test', onclick: closeTest }));
   }
   head.append(act); w.append(head);
   if (ended && !T.showScores) w.append(h('div', { className: 'tnote', textContent: 'This test was set so students do not see their scores.' }));
-  if (ended && T.showScores) w.append(h('div', { className: 'tnote' + (T.released || !T.hasDraw ? '' : ' warn'), textContent: T.released ? 'Scores are released. Each student sees only their own total, never which questions they missed.' : T.hasDraw ? 'Students see "your teacher is still grading". Score the drawings, then release.' : 'This test has no drawing questions, so students saw their score as soon as they handed in.' }));
+  if (!T.showScores) w.append(h('div', { className: 'tnote', textContent: 'This test was set so students do not see their scores.' }));
+  else w.append(h('div', { className: 'tnote', textContent: T.hasDraw ? 'Students see their score and how each question went as soon as they hand in. A drawing you have not scored yet shows as "not graded yet", and their page updates when you score it.' : 'Students see their score and how each question went as soon as they hand in.' }));
   const tabs = h('div', { className: 'ttabs', role: 'tablist' });
   [['students', 'Students'], ['grade', 'Grade questions'], ['results', 'Results']].forEach(([id, label]) => tabs.append(h('button', { textContent: label, className: tab === id ? 'on' : '', role: 'tab', 'aria-selected': String(tab === id), onclick: () => { tab = id; if (id === 'grade') ws.send({ t: 'tget', q: gq }); render(); } })));
   w.append(tabs);

@@ -1946,8 +1946,9 @@ await test('tests: the teacher sees progress, a student sees only their own scor
   const ts = await (async () => { th.clear(); th.send({ t: 'tstate' }); return th.wait('tstate'); })();
   const u = ts.students.find(s => s.name === 'Una'); assert.equal(u.answered, 2); assert.equal(u.done, false); assert.equal(u.total, 4, 'sort 3 of 4 = 3 points, 1 of 3 pieces = 1 point'); assert.equal(u.of, 7);
   t1.clear(); t1.send({ t: 'tdone' }); const d = await t1.wait('tdone');
-  assert.deepEqual(d.test.score, { pts: 4, of: 7 }); assert.equal(d.test.done, true);
-  const s = JSON.stringify(d); assert.ok(!/"right"|"wrong"|"ok"|"where"/.test(s), 'no per-question result'); assert.deepEqual(d.test.answered, [true, true]);
+  assert.deepEqual(d.test.score, { pts: 4, of: 7, pending: 0 }); assert.equal(d.test.done, true);
+  assert.deepEqual(d.test.res.map(r => r.st), ['part', 'part'], 'each question says how it went'); assert.ok(d.test.res[0].miss.length === 1 && d.test.res[0].miss[0].to, 'the missed card and where it belongs');
+  const s = JSON.stringify(d); assert.ok(!/"where"|"pos"|"tol"|"kx"/.test(s), 'never the key coordinates'); assert.deepEqual(d.test.answered, [true, true]);
   t1.clear(); t1.send({ t: 'sort', p: { 1: 'B' } }); await sleep(80);
   th.clear(); th.send({ t: 'tstate' }); const after = await th.wait('tstate'); assert.equal(after.students.find(x => x.name === 'Una').total, 4, 'answers are locked after hand-in');
 });
@@ -1955,12 +1956,12 @@ await test('tests: the teacher sees progress, a student sees only their own scor
 await test('tests: the teacher can reopen a handed-in test', async () => {
   th.send({ t: 'treopen', id: t1.joined.id }); const j = await t1.wait('joined');
   assert.equal(j.test.done, false); assert.equal(j.test.score, null);
-  t1.clear(); t1.send({ t: 'tdone' }); assert.deepEqual((await t1.wait('tdone')).test.score, { pts: 4, of: 7 });
+  t1.clear(); t1.send({ t: 'tdone' }); assert.deepEqual((await t1.wait('tdone')).test.score, { pts: 4, of: 7, pending: 0 });
 });
 
 await test('tests: ending the test hands everyone in, and an unanswered student scores zero', async () => {
   t2.clear(); th.clear(); th.send({ t: 'tend' });
-  const d = await t2.wait('tdone'); assert.deepEqual(d.test.score, { pts: 0, of: 7 }); assert.equal(d.test.state, 'ended');
+  const d = await t2.wait('tdone'); assert.deepEqual(d.test.score, { pts: 0, of: 7, pending: 0 }); assert.equal(d.test.state, 'ended');
   const ts = await th.wait('tstate'); assert.equal(ts.test.state, 'ended'); assert.ok(ts.students.every(s => s.done));
 });
 
@@ -1970,7 +1971,7 @@ await test('tests: closing it sends everyone back to the live lesson and forgets
   assert.equal((await th.wait('tstate')).test, null);
 });
 
-await test('tests: a draw question waits for the teacher, then the score is released', async () => {
+await test('tests: a student sees their score at once, a drawing not graded yet says so, and it updates when the teacher scores it', async () => {
   th.send({ t: 'tstart', title: 'Cycle', qs: [TQ_SORT, TQ_DRAW], showScores: true });
   t1.clear(); t2.clear(); th.clear();
   await th.wait('tstate'); await t1.wait('joined');
@@ -1978,30 +1979,28 @@ await test('tests: a draw question waits for the teacher, then the score is rele
   t1.clear(); t1.send({ t: 'tgo', i: 1 }); const j = await t1.wait('joined'); assert.equal(j.q.question.includes('rock cycle'), true);
   t1.send(stroke(1)); await sleep(60);
   t1.clear(); t1.send({ t: 'tdone' }); const d = await t1.wait('tdone');
-  assert.equal(d.test.score, null); assert.equal(d.test.waiting, true, 'the student is told the teacher is still grading');
+  assert.deepEqual(d.test.score, { pts: 4, of: 8, pending: 1 }, 'the sort counts now; one drawing is not graded yet');
+  assert.deepEqual(d.test.res.map(r => r.st), ['right', 'pending']);
   th.clear(); th.send({ t: 'tget', q: 1 }); const g = await th.wait('tq');
   assert.equal(g.kind, 'draw'); const it = g.items.find(x => x.name === 'Una'); assert.equal(it.objs.length, 1); assert.equal(it.pts, null); assert.equal(it.done, true);
   th.clear(); th.send({ t: 'tscore', id: t1.joined.id, q: 1, p: 9 }); await sleep(80); assert.ok(!th.last('tscored'), 'more than the question is worth is refused');
   th.send({ t: 'tscore', id: t1.joined.id, q: 0, p: 1 }); await sleep(80); assert.ok(!th.last('tscored'), 'an auto-scored question is not hand-scored');
-  th.send({ t: 'tscore', id: t1.joined.id, q: 1, p: 3, c: 'Add the melting step' }); const sc = await th.wait('tscored'); assert.equal(sc.p, 3);
-  await sleep(80); assert.equal(t1.last('tview'), undefined, 'scored but not released: the student still sees nothing');
-  t1.clear(); th.send({ t: 'trelease', on: true });
-  const v = await t1.wait('tview'); assert.deepEqual(v.test.score, { pts: 7, of: 8 }, 'sort 4 + draw 3 out of 8');
-  assert.ok(!JSON.stringify(v).includes('Add the melting step'), 'the teacher comment is not sent to students');
-  t1.clear(); th.send({ t: 'trelease', on: false }); const hid = await t1.wait('tview'); assert.equal(hid.test.score, null);
+  t1.clear(); th.send({ t: 'tscore', id: t1.joined.id, q: 1, p: 3, c: 'Add the melting step' }); const sc = await th.wait('tscored'); assert.equal(sc.p, 3);
+  const v = await t1.wait('tview'); assert.deepEqual(v.test.score, { pts: 7, of: 8, pending: 0 }, 'sort 4 + draw 3 out of 8');
+  assert.equal(v.test.res[1].st, 'part'); assert.equal(v.test.res[1].c, 'Add the melting step', 'the teacher comment is the why');
 });
 
-await test('tests: a student with no drawing score yet is not shown a partial score', async () => {
+await test('tests: a student with no drawing score yet still sees their score so far', async () => {
   t2.send({ t: 'sort', p: { 1: 'A' } }); await sleep(40);
   t2.clear(); t2.send({ t: 'tgo', i: 1 }); await t2.wait('joined'); t2.send(stroke(1)); await sleep(40);
-  t2.clear(); th.send({ t: 'trelease', on: true }); t2.send({ t: 'tdone' }); const d = await t2.wait('tdone');
-  assert.equal(d.test.score, null, 'Vic’s drawing is not scored yet'); assert.equal(d.test.waiting, true);
+  t2.clear(); t2.send({ t: 'tdone' }); const d = await t2.wait('tdone');
+  assert.equal(d.test.score.pending, 1, 'Vic’s drawing is not scored yet'); assert.equal(d.test.res[1].st, 'pending');
 });
 
 await test('tests: a blank drawing is worth zero without the teacher, so it never holds up a score', async () => {
   const w = (await tjoin('Xia')); // joined after the test started and never touched the drawing
   w.send({ t: 'sort', p: TSORT }); await w.wait('sorted'); w.clear(); w.send({ t: 'tdone' });
-  const d = await w.wait('tdone'); assert.deepEqual(d.test.score, { pts: 3, of: 8 }, 'sort 3 of 4, blank drawing 0 of 4');
+  const d = await w.wait('tdone'); assert.deepEqual(d.test.score, { pts: 3, of: 8, pending: 0 }, 'sort 3 of 4, blank drawing 0 of 4');
   th.clear(); th.send({ t: 'tget', q: 1 }); const g = await th.wait('tq'); const it = g.items.find(x => x.name === 'Xia'); assert.equal(it.answered, false); assert.equal(it.pts, 0);
 });
 
@@ -2022,7 +2021,7 @@ await test('tests: the teacher page and the student test strip are served, with 
 });
 
 await test('tests: after a server restart the teacher page starts the same test again, and each student device sends its own answers back once', async () => {
-  th.send({ t: 'tclose' }); await th.wait('tstate'); th.clear();
+  th.clear(); th.send({ t: 'tclose' }); await th.wait('tstate'); th.clear();
   const z1 = await tjoin('Zed'), z2 = await tjoin('Zoe'); z1.clear(); z2.clear();
   const at = Date.now() - 4 * 60e3;
   th.send({ t: 'tstart', id: 'restore0001', title: 'Back again', qs: [TQ_SORT, TQ_PIECES, TQ_DRAW], minutes: 10, left: 360e3, at, showScores: true });
