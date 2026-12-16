@@ -324,6 +324,7 @@ function downloadGrid(M) {
   const per = periodOf(code), head = ['Student'];
   M.tests.forEach(t => { const lab = t.title + ' (' + when(t) + ')'; if (t.partA) head.push(lab + ' Part A /' + num(t.partA.possible), lab + ' Part B /' + num(possibleB(t)), lab + ' Total /' + num(possible(t))); else head.push(lab + ' Part B /' + num(possibleB(t))); });
   // standards: each question's tags. One column per question (standards in the header), then one percent column per standard.
+  const qText = q => String(q.text || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
   const stdOf = t => t.qs.map(q => SK.cleanTags(q.tags || []).tags);
   const stdCols = M.tests.map(t => {
     const by = new Map(); stdOf(t).forEach((tg, i) => tg.forEach(x => { const k = SK.tagKey(x); if (!by.has(k)) by.set(k, { label: x, qi: [] }); by.get(k).qi.push(i); }));
@@ -331,10 +332,12 @@ function downloadGrid(M) {
   });
   M.tests.forEach((t, ti) => {
     const lab = t.title + ' (' + when(t) + ')', sd = stdOf(t);
-    t.qs.forEach((q, i) => head.push(lab + ' Q' + (i + 1) + ' [' + (sd[i].length ? sd[i].join('; ') : 'no standard') + '] /' + num(q.pts)));
+    t.qs.forEach((q, i) => { const tx = qText(q); head.push(lab + ' Q' + (i + 1) + (tx ? ': ' + (tx.length > 90 ? tx.slice(0, 90).trim() + '...' : tx) : '') + ' [' + (sd[i].length ? sd[i].join('; ') : 'no standard') + '] /' + num(q.pts)); });
     stdCols[ti].forEach(c => head.push(lab + ' Standard ' + c.label + ' % (Q' + c.qi.map(i => i + 1).join(', Q') + ')'));
   });
-  const out = [['Draw It Out: gradebook'], ['Class', per ? per.name + ' (' + code + ')' : code], ['Saved', new Date().toISOString().slice(0, 10)], [], []];
+  const out = [['Draw It Out: gradebook'], ['Class', per ? per.name + ' (' + code + ')' : code], ['Saved', new Date().toISOString().slice(0, 10)], [], ['Question key'], ['Test', 'Question', 'Points', 'Standards', 'Question text']];
+  M.tests.forEach((t, ti) => { const sd = stdOf(t); t.qs.forEach((q, i) => out.push([t.title + ' (' + when(t) + ')', 'Q' + (i + 1), num(q.pts), sd[i].join('; ') || 'no standard', qText(q)])); });
+  out.push([], []);
   const nBase = head.length - M.tests.reduce((n, t, ti) => n + t.qs.length + stdCols[ti].length, 0);
   out.push([...head.slice(0, nBase), 'Overall points', 'Overall possible', 'Overall percent', ...head.slice(nBase)]);
   const stdSum = M.tests.map((t, ti) => stdCols[ti].map(() => ({ e: 0, f: 0 })));
