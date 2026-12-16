@@ -323,7 +323,21 @@ async function removeTest(t) {
 function downloadGrid(M) {
   const per = periodOf(code), head = ['Student'];
   M.tests.forEach(t => { const lab = t.title + ' (' + when(t) + ')'; if (t.partA) head.push(lab + ' Part A /' + num(t.partA.possible), lab + ' Part B /' + num(possibleB(t)), lab + ' Total /' + num(possible(t))); else head.push(lab + ' Part B /' + num(possibleB(t))); });
-  const out = [['Draw It Out: gradebook'], ['Class', per ? per.name + ' (' + code + ')' : code], ['Saved', new Date().toISOString().slice(0, 10)], [], [...head, 'Overall points', 'Overall possible', 'Overall percent']];
+  // standards: each question's tags. One column per question (standards in the header), then one percent column per standard.
+  const stdOf = t => t.qs.map(q => SK.cleanTags(q.tags || []).tags);
+  const stdCols = M.tests.map(t => {
+    const by = new Map(); stdOf(t).forEach((tg, i) => tg.forEach(x => { const k = SK.tagKey(x); if (!by.has(k)) by.set(k, { label: x, qi: [] }); by.get(k).qi.push(i); }));
+    return [...by.values()];
+  });
+  M.tests.forEach((t, ti) => {
+    const lab = t.title + ' (' + when(t) + ')', sd = stdOf(t);
+    t.qs.forEach((q, i) => head.push(lab + ' Q' + (i + 1) + ' [' + (sd[i].length ? sd[i].join('; ') : 'no standard') + '] /' + num(q.pts)));
+    stdCols[ti].forEach(c => head.push(lab + ' Standard ' + c.label + ' % (Q' + c.qi.map(i => i + 1).join(', Q') + ')'));
+  });
+  const out = [['Draw It Out: gradebook'], ['Class', per ? per.name + ' (' + code + ')' : code], ['Saved', new Date().toISOString().slice(0, 10)], [], []];
+  const nBase = head.length - M.tests.reduce((n, t, ti) => n + t.qs.length + stdCols[ti].length, 0);
+  out.push([...head.slice(0, nBase), 'Overall points', 'Overall possible', 'Overall percent', ...head.slice(nBase)]);
+  const stdSum = M.tests.map((t, ti) => stdCols[ti].map(() => ({ e: 0, f: 0 })));
   M.rows.forEach(r => {
     let a = 0, b = 0; const cells = [];
     M.tests.forEach(t => {
@@ -332,8 +346,22 @@ function downloadGrid(M) {
       if (c.hasA) cells.push(A, B, c.ready ? num(c.total) : ''); else cells.push(B);
       if (c.ready) { a += c.total; b += c.of; }
     });
-    out.push([r.name, ...cells, b ? num(a) : '', b ? num(b) : '', b ? pct(a, b) : '']);
+    const extra = [];
+    M.tests.forEach((t, ti) => {
+      const c = calc(t, r.key), per = c.s && readyB(c.s) ? c.s.per : null;
+      t.qs.forEach((q, i) => extra.push(per && per[i] != null ? num(per[i]) : ''));
+      stdCols[ti].forEach((sc, si) => {
+        let e = 0, f = 0; if (per) sc.qi.forEach(i => { if (per[i] != null && t.qs[i].pts > 0) { e += per[i]; f += t.qs[i].pts; } });
+        if (f) { stdSum[ti][si].e += e; stdSum[ti][si].f += f; }
+        extra.push(f ? pct(e, f) : '');
+      });
+    });
+    out.push([r.name, ...cells, b ? num(a) : '', b ? num(b) : '', b ? pct(a, b) : '', ...extra]);
   });
+  // class average per standard (points earned over points possible, students who handed in only)
+  const avg = [];
+  M.tests.forEach((t, ti) => { t.qs.forEach(() => avg.push('')); stdCols[ti].forEach((c, si) => avg.push(pct(stdSum[ti][si].e, stdSum[ti][si].f))); });
+  if (stdCols.some(x => x.length)) out.push([], ['Class average by standard', ...head.slice(1, nBase).map(() => ''), '', '', '', ...avg]);
   h('a', { href: URL.createObjectURL(new Blob([SK.csv(out)], { type: 'text/csv' })), download: 'draw-it-out-gradebook-' + code + '-' + new Date().toISOString().slice(0, 10) + '.csv' }).click();
 }
 
