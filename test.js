@@ -2041,5 +2041,36 @@ await test('tests: after a server restart the teacher page starts the same test 
   const ev = await evil.wait('joined'); assert.deepEqual(ev.sort, {}, 'placements are checked against the question'); assert.equal(ev.test.answered.join(), 'false,false,false', 'junk objects are dropped');
 });
 
+await test('tests: close waits for the latest scores and a confirmed save, and an ended test is never started again after a server restart', () => {
+  const src = fs.readFileSync('public/tests.js', 'utf8'), tc = fs.readFileSync('public/tcommon.js', 'utf8');
+  const close = src.slice(src.indexOf('async function closeTest()'), src.indexOf('// ---- 3. grading ----'));
+  assert.ok(close.indexOf('finalState()') > 0 && close.indexOf('finalState()') < close.indexOf('await flush()') && close.indexOf('await flush()') < close.indexOf("ws.send({ t: 'tclose' })"), 'ask the server, then save, then close');
+  assert.ok(/if \(!await flush\(\)\) \{[^}]*return tell\(/.test(close), 'a failed save keeps the test open and says so');
+  assert.ok(close.includes('downloadResults(record())'), 'every Close test saves a CSV');
+  assert.ok(/if \(d\.ended\) \{ forgot = d; store\.removeItem\(DEF\); return false; \}/.test(src), 'a test that had ended is not restarted on the server');
+  assert.ok(src.includes("if (!r.students.length && old && old.students && old.students.length)"), 'a record with students is never replaced by one with none');
+  assert.ok(src.includes("id: 'tsave'") && src.includes('Saved on this computer at '), 'the page shows when it was last saved');
+  assert.ok(/closed: !!r\.closed/.test(tc), 'a restored backup keeps which tests were closed');
+});
+
+await test('gradebook: the newest test\'s to-do card comes first, and with no hour in the link it opens on the hour with the newest test', () => {
+  const gb = fs.readFileSync('public/gradebook.js', 'utf8');
+  assert.ok(gb.includes('w.append(todoCard(M)); w.append(grid(M))'), 'the card is above the table');
+  assert.ok(gb.includes('const t = M.tests[M.tests.length - 1]'), 'it is about the newest test of the hour');
+  assert.ok(/if \(!sp\.get\('code'\)\) \{ const newest = recs\.filter\(x => periodOf\(x\.code\)\)\.sort\(\(a, b\) => b\.at - a\.at\)\[0\]/.test(gb), 'no hour in the link: the hour with the newest test');
+  for (const w of ['Enter totals in Skyward', 'Add Part A', 'Copy totals', 'Download this hour (CSV)']) assert.ok(gb.includes(w), w);
+  assert.equal(gb.split("'Download this hour (CSV)'").length, 2, 'one CSV button on the page, in the card');
+  assert.ok(fs.readFileSync('public/gradebook.css', 'utf8').includes('.todo{'), 'the card is styled');
+});
+
+await test('tests: drawing questions are not part of a test in this version, and there is no Results tab', () => {
+  const src = fs.readFileSync('public/tests.js', 'utf8');
+  assert.ok(src.includes("on: kindOf(q) !== 'draw'") && src.includes("draft.picks[i].on && kindOf(q) !== 'draw'"), 'a Draw question is not picked and is never sent to the server');
+  assert.ok(src.includes('disabled: k === \'draw\'') && src.includes('Draw · not in tests yet'), 'and the setup screen says why');
+  assert.ok(src.includes("[['students', 'Students'], ...(T.hasDraw ? [['grade', 'Grade questions']] : [])]"), 'no Results tab; Grade questions only for a test that already has drawings');
+  assert.ok(src.includes("href: '/gradebook?code=' + code, textContent: 'Gradebook'"), 'Past tests link to the Gradebook');
+  assert.ok(src.includes('function renderGrade()') && src.includes('function captureDraws()') || src.includes('async function captureDraws()'), 'the drawing code is switched off, not deleted');
+});
+
 console.log(pass + ' passed'); srv.kill();
 

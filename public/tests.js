@@ -30,6 +30,8 @@ const chip = (txt, cls) => h('span', { className: 'schip' + (cls ? ' ' + cls : '
 // ---- state ----
 let T = null, stu = [], tab = 'students', gq = 0, closing = false, connected = false, here = 0;
 let left0 = null, leftAt = 0, lastSig = '', setupUpd = null;
+let waitFinal = null; // set while Close test waits for the server's latest scores
+let savedAt = 0, saveState = 'none', forgot = null; // saveState: 'none' | 'saving' | 'ok' | 'fail'; forgot: a test that ended and was then forgotten by the server
 const liveIds = new Map(); // who is in the class right now (for the Set up screen)
 const TQ = {}, notes = {}, pending = {}; // TQ[i]: what the server sent for question i; notes[id:q]: teacher comments; pending: a comment typed before its score
 const draft = { setId: null, picks: [], title: '', minutes: '', show: true }; // the Set up screen, kept while the page re-renders
@@ -64,7 +66,9 @@ function onmsg(m) {
 function onTstate(m) {
   const had = !!T; T = m.test; stu = m.students || [];
   if (T && T.left != null) { left0 = T.left; leftAt = performance.now(); }
+  if (T && waitFinal) waitFinal(); // Close test was waiting for this: the server's latest scores
   if (!T) { // the server has no test: it was closed, or the server restarted and forgot it
+    if (!closing) { const d = saved(); if (d && d.ended) { forgot = d; store.removeItem(DEF); } } // an ended test is never started again (see restoreTest)
     if (!closing && restoreTest()) return;
     Object.keys(TQ).forEach(k => delete TQ[k]); closing = false; loadPast().then(render); return;
   }
@@ -84,6 +88,9 @@ const saved = () => { try { return JSON.parse(store[DEF] || 'null'); } catch { r
 const saveDef = o => { try { store[DEF] = JSON.stringify({ ...(saved() || {}), ...o }); } catch { try { store.removeItem(DEF); } catch {} } };
 function restoreTest() {
   const d = saved(); if (!d || !d.id || !Array.isArray(d.qs)) return false;
+  // A test that had already ended is NOT started again: the server would hold an empty test with no students, and saving that would blank the good record.
+  // Its scores were saved on this computer when it ended; the Tests page says so (see forgotCard).
+  if (d.ended) { forgot = d; store.removeItem(DEF); return false; }
   if (d.minutes && Date.now() > d.at + d.minutes * 60e3 + 3 * 3600e3) { store.removeItem(DEF); return false; } // long over: not worth bringing back
   const left = d.minutes ? Math.max(1000, d.at + d.minutes * 60e3 - Date.now()) : undefined;
   ws.send({ t: 'tstart', id: d.id, title: d.title, qs: d.qs, minutes: d.minutes, showScores: d.showScores, at: d.at, left });
@@ -98,14 +105,33 @@ function record() {
   const sv = saved(), tg = sv && sv.id === T.id && Array.isArray(sv.tags) ? sv.tags : [];
   const qs = T.qs.map((q, i) => ({ kind: q.kind, pts: q.pts, text: q.text, tags: tg[i] || [] }));
   return {
-    id: T.id, code, className: per.name, title: T.title, at: T.startedAt, state: T.state, released: !!T.released, hasDraw: !!T.hasDraw, qs,
+    id: T.id, code, className: per.name, title: T.title, at: T.startedAt, state: T.state, closed: !!T.closedHere, released: !!T.released, hasDraw: !!T.hasDraw, qs,
     students: stu.slice().sort(byName).map(s => ({ rid: s.rid, name: full(s), per: s.pts, c: T.qs.map((q, i) => notes[s.id + ':' + i] || ''), total: s.total, of: s.of, done: s.done, graded: s.graded })), saved: Date.now(), ...(drawsCap ? { draws: drawsCap } : {})
   };
 }
 // (the Gradebook keeps which scores you have typed into Skyward on the same record, so a save here keeps them)
-async function saveRecord() { const old = await testGet(T.id), r = record(); if (old && Array.isArray(old.qs)) r.qs.forEach((q, i) => { if (old.qs[i] && Array.isArray(old.qs[i].tags)) q.tags = old.qs[i].tags; }); /* the saved record wins: a tag renamed since the test started stays renamed */ if (old && old.entered) r.entered = old.entered; if (old && old.partA) r.partA = old.partA; if (!r.draws && old && old.draws) r.draws = old.draws; return testPut(r); }
-function persist() { clearTimeout(saveT); saveT = setTimeout(() => { if (T) saveRecord(); }, 1200); }
-const flush = () => { clearTimeout(saveT); return T ? saveRecord() : Promise.resolve(true); };
+async function saveRecord() {
+  const old = await testGet(T.id), r = record();
+  // never replace a record that has students with one that has none (a server that has just restarted knows nobody yet)
+  if (!r.students.length && old && old.students && old.students.length) { saveState = 'ok'; paintSave(); return true; }
+  if (old && Array.isArray(old.qs)) r.qs.forEach((q, i) => { if (old.qs[i] && Array.isArray(old.qs[i].tags)) q.tags = old.qs[i].tags; }); // the saved record wins: a tag renamed since the test started stays renamed
+  if (old && old.entered) r.entered = old.entered;
+  if (old && old.partA) r.partA = old.partA;
+  if (old && old.closed) r.closed = true;
+  if (!r.draws && old && old.draws) r.draws = old.draws;
+  const ok = await testPut(r);
+  if (ok) { savedAt = Date.now(); saveState = 'ok'; } else saveState = 'fail';
+  paintSave(); return ok;
+}
+// the "Saved on this computer" line at the top of a test
+function paintSave() {
+  const e = $('#tsave'); if (!e) return;
+  const at = new Date(savedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  e.className = 'schip ' + (saveState === 'ok' ? 'good' : saveState === 'fail' ? 'bad' : 'warn');
+  e.textContent = saveState === 'ok' ? 'Saved on this computer at ' + at : saveState === 'fail' ? 'Could not save in this browser. Use Back up everything.' : 'Saving…';
+}
+function persist() { saveState = 'saving'; paintSave(); clearTimeout(saveT); saveT = setTimeout(() => { if (T) saveRecord(); }, 1200); }
+const flush = () => { clearTimeout(saveT); return T ? saveRecord() : Promise.resolve(true); }; // resolves true when the record is safely saved
 window.addEventListener('pagehide', () => { if (T) flush(); });
 async function loadPast() { past = (await testsAll()).filter(r => r.code === code).sort((a, b) => b.at - a.at); }
 
@@ -117,7 +143,7 @@ function render() {
   const ended = T.state === 'ended';
   const done = stu.filter(s => s.done).length;
   const head = h('div', { className: 'thead' }, h('div', {}, h('h2', { textContent: T.title }), h('div', { className: 'trow', style: 'margin-top:6px' },
-    chip(ended ? 'Ended' : 'Open', ended ? '' : 'good'), h('span', { textContent: done + ' of ' + stu.length + ' handed in' }), T.qs.length + ' questions · ' + num(stu.length ? stu[0].of : T.qs.reduce((a, q) => a + q.pts, 0)) + ' points')));
+    chip(ended ? 'Ended' : 'Open', ended ? '' : 'good'), h('span', { id: 'tsave', className: 'schip' }), h('span', { textContent: done + ' of ' + stu.length + ' handed in' }), T.qs.length + ' questions · ' + num(stu.length ? stu[0].of : T.qs.reduce((a, q) => a + q.pts, 0)) + ' points')));
   const act = h('div', { className: 'trow' });
   if (!ended && T.left != null) act.append(h('span', { className: 'tclock', id: 'tclock', title: 'Time left' }));
   if (!ended) act.append(h('button', { className: 'b pri', textContent: 'End test', onclick: endTest }));
@@ -129,12 +155,12 @@ function render() {
   if (!T.showScores) w.append(h('div', { className: 'tnote', textContent: 'This test was set so students do not see their scores.' }));
   else w.append(h('div', { className: 'tnote', textContent: T.hasDraw ? 'Students see their score and how each question went as soon as they hand in. A drawing you have not scored yet shows as "not graded yet", and their page updates when you score it.' : 'Students see their score and how each question went as soon as they hand in.' }));
   const tabs = h('div', { className: 'ttabs', role: 'tablist' });
-  [['students', 'Students'], ['grade', 'Grade questions'], ['results', 'Results']].forEach(([id, label]) => tabs.append(h('button', { textContent: label, className: tab === id ? 'on' : '', role: 'tab', 'aria-selected': String(tab === id), onclick: () => { tab = id; if (id === 'grade') ws.send({ t: 'tget', q: gq }); render(); } })));
-  w.append(tabs);
+  [['students', 'Students'], ...(T.hasDraw ? [['grade', 'Grade questions']] : [])].forEach(([id, label]) => tabs.append(h('button', { textContent: label, className: tab === id ? 'on' : '', role: 'tab', 'aria-selected': String(tab === id), onclick: () => { tab = id; if (id === 'grade') ws.send({ t: 'tget', q: gq }); render(); } })));
+  if (T.hasDraw) w.append(tabs); // one tab is no tab: the Gradebook is where totals live now
   const body = h('div', { id: 'tbody', className: 'twrap' }); w.append(body);
   main.replaceChildren(w);
-  if (tab === 'students') renderStudents(body); else if (tab === 'grade') renderGrade(); else renderResults(body);
-  tickClock();
+  if (tab === 'grade' && T.hasDraw) renderGrade(); else renderStudents(body);
+  tickClock(); paintSave();
 }
 setInterval(tickClock, 1000);
 function tickClock() {
@@ -149,12 +175,12 @@ function setup() {
   const w = h('div', { className: 'twrap' });
   const set = setById(draft.setId) || activeSet(); draft.setId = set.id;
   if (!draft.picks.length || draft.picks.set !== set.id) {
-    draft.picks = set.questions.map(q => ({ on: true, pts: defPts(q) })); draft.picks.set = set.id;
+    draft.picks = set.questions.map(q => ({ on: kindOf(q) !== 'draw', pts: defPts(q) })); // drawing questions are not in tests in this version draft.picks.set = set.id;
     if (!draft.title) draft.title = set.name;
   }
   const qs = set.questions;
   const card = h('div', { className: 'tcard' }, h('h2', { textContent: 'Give a test' }),
-    h('p', { className: 'tnote', textContent: 'Students join with your class code as usual. Each one works through the questions at their own pace and hands in. Sort and Place it questions score themselves. You score the drawings.' }));
+    h('p', { className: 'tnote', textContent: 'Students join with your class code as usual. Each one works through the questions at their own pace and hands in. Sort and Place it questions score themselves, so there is nothing for you to grade by hand.' }));
   const sel = h('select', { className: 'inp', id: 'tset', onchange: e => { draft.setId = e.target.value; draft.title = ''; draft.picks = []; setup(); } });
   sets.forEach(s => sel.append(h('option', { value: s.id, textContent: s.name + ' (' + s.questions.length + ')', selected: s.id === set.id })));
   const title = h('input', { className: 'inp', id: 'ttitle', value: draft.title, maxLength: 80, oninput: e => (draft.title = e.target.value) });
@@ -166,23 +192,24 @@ function setup() {
   const sum = h('div', { className: 'tnote', id: 'tsum' });
   const list = h('div', { className: 'qpick' });
   const upd = () => {
-    const on = qs.filter((q, i) => draft.picks[i].on), pts = on.reduce((a, q) => a + draft.picks[qs.indexOf(q)].pts, 0), dr = on.filter(q => kindOf(q) === 'draw').length;
+    const on = qs.filter((q, i) => draft.picks[i].on && kindOf(q) !== 'draw'), pts = on.reduce((a, q) => a + draft.picks[qs.indexOf(q)].pts, 0), dr = on.filter(q => kindOf(q) === 'draw').length;
     sum.textContent = on.length + ' of ' + qs.length + ' questions · ' + num(pts) + ' points' + (dr ? ' · you will score ' + dr + ' drawing' + (dr === 1 ? '' : 's') : ' · scores itself, nothing for you to grade');
     go.disabled = !on.length || !connected;
   };
   setupUpd = () => upd();
   qs.forEach((q, i) => {
     const k = kindOf(q), p = draft.picks[i];
-    const cb = h('input', { type: 'checkbox', checked: p.on, "aria-label": 'Include question ' + (i + 1), onchange: e => { p.on = e.target.checked; row.classList.toggle('off', !p.on); upd(); } });
+    const cb = h('input', { type: 'checkbox', checked: p.on, disabled: k === 'draw', title: k === 'draw' ? 'Draw questions are not in tests yet' : '', "aria-label": 'Include question ' + (i + 1), onchange: e => { p.on = e.target.checked; row.classList.toggle('off', !p.on); upd(); } });
     const pts = h('input', { className: 'inp pts', type: 'number', min: 0.5, max: 100, step: 0.5, value: p.pts, "aria-label": 'Points for question ' + (i + 1), oninput: e => { const v = +e.target.value; if (v >= .5 && v <= 100) { p.pts = Math.round(v * 2) / 2; upd(); } } });
-    const row = h('div', { className: 'qp' + (p.on ? '' : ' off') }, cb, h('div', { className: 'qx', textContent: (i + 1) + '.  ' + (plain(q.question) || '(no words)') }), h('span', { className: 'kchip ' + (k === 'draw' ? 'draw' : 'auto'), textContent: KIND[k] + (k === 'draw' ? ' · you score' : ' · auto') }), h('label', { className: 'trow', style: 'gap:6px' }, pts, h('span', { textContent: 'pts', className: 'tnote', style: 'padding:0;background:none' })));
+    const row = h('div', { className: 'qp' + (p.on ? '' : ' off') }, cb, h('div', { className: 'qx', textContent: (i + 1) + '.  ' + (plain(q.question) || '(no words)') }), h('span', { className: 'kchip ' + (k === 'draw' ? 'draw' : 'auto'), textContent: k === 'draw' ? 'Draw · not in tests yet' : KIND[k] + ' · scores itself' }), h('label', { className: 'trow', style: 'gap:6px' }, pts, h('span', { textContent: 'pts', className: 'tnote', style: 'padding:0;background:none' })));
     list.append(row);
   });
   const go = h('button', { className: 'b pri big', textContent: 'Start test', onclick: () => start(set) });
   const show = h('input', { type: 'checkbox', id: 'tshow', checked: draft.show, onchange: e => (draft.show = e.target.checked) });
   card.append(qs.length ? list : h('p', { className: 'empty', textContent: 'This set has no questions yet. Add some on the Question sets page.' }), sum,
-    h('label', { className: 'trow', htmlFor: 'tshow', style: 'gap:8px' }, show, 'Students see their score after they hand in (and after you score their drawings). They never see which questions they missed.'),
+    h('label', { className: 'trow', htmlFor: 'tshow', style: 'gap:8px' }, show, 'Students see their score and how each question went when they hand in.'),
     h('div', { className: 'trow sp' }, h('span', { className: 'tnote', id: 'there' }), go));
+  if (forgot) w.append(forgotCard());
   w.append(card); upd();
   if (past.length) w.append(pastCard());
   main.replaceChildren(w); hereNote();
@@ -191,7 +218,7 @@ function hereNote() { const n = $('#there'); if (n) n.textContent = here ? here 
 function start(set) {
   const qs = set.questions, out = [];
   const tags = []; // each included question's tags (set tags plus its own), for the Dashboard: kept on this computer, never sent to the server
-  qs.forEach((q, i) => { if (draft.picks[i].on) { out.push({ ...qPayload(q), pts: draft.picks[i].pts }); tags.push(SK.tagsOf(q, set)); } });
+  qs.forEach((q, i) => { if (draft.picks[i].on && kindOf(q) !== 'draw') { out.push({ ...qPayload(q), pts: draft.picks[i].pts }); tags.push(SK.tagsOf(q, set)); } });
   if (!out.length) return;
   const minutes = +draft.minutes > 0 ? Math.min(180, Math.round(+draft.minutes)) : 0;
   const def = { id: Math.random().toString(36).slice(2, 12), title: draft.title.trim() || set.name, qs: out, minutes, showScores: draft.show, at: Date.now() };
@@ -276,7 +303,7 @@ function renderStudents(body) {
       h('td', {}, h('div', { className: 'tbar' + (s.done ? ' done' : '') }, h('i', { style: 'width:' + Math.round(100 * s.answered / n) + '%' })), h('small', { className: 'off', textContent: s.answered + ' of ' + n + ' answered' })),
       h('td', {}, status), h('td', { className: 'n', textContent: num(s.total) + ' / ' + num(s.of) + (s.graded ? '' : '*') }), h('td', {}, act)));
   });
-  body.append(h('table', { className: 'ttable' }, h('thead', {}, h('tr', {}, ...['Student', 'Progress', 'Status', 'Score so far', ''].map((t, i) => h('th', { className: i === 3 ? 'n' : '', textContent: t })))), tb),
+  body.append(h('table', { className: 'ttable' }, h('thead', {}, h('tr', {}, ...['Student', 'Progress', 'Status', T.hasDraw ? 'Score so far' : 'Score', ''].map((t, i) => h('th', { className: i === 3 ? 'n' : '', textContent: t })))), tb),
     h('p', { className: 'tnote', textContent: '* a drawing here has not been scored yet, so the total is not final.' }));
 }
 function endTest() {
@@ -304,11 +331,24 @@ async function captureDraws() {
   }
   if (Object.keys(out).length) drawsCap = out;
 }
+// Ask the server for its latest state and wait for the answer (up to 4 seconds). False when it did not answer.
+const finalState = () => new Promise(ok => {
+  if (!connected) return ok(false);
+  const t = setTimeout(() => { waitFinal = null; ok(false); }, 4000);
+  waitFinal = () => { clearTimeout(t); waitFinal = null; ok(true); };
+  ws.send({ t: 'tstate' });
+});
 async function closeTest() {
-  const un = stu.filter(s => !s.graded).length;
-  if (!await ask((un ? un + ' student' + (un === 1 ? ' still has' : 's still have') + ' unscored drawings. ' : '') + 'Students go back to the class. The results stay saved in this browser under Past tests.', { title: 'Close this test?', ok: 'Close test', cancel: 'Not yet' })) return;
-  await captureDraws(); await flush(); closing = true; store.removeItem(DEF);
-  downloadResults(record()); toast('Results saved to your Downloads as a CSV file, and to your Gradebook. Back up everything now so they are safe.', { label: 'Back up now', f: doBackup, ms: 14000 });
+  const un = stu.filter(s => !s.done).length;
+  if (!await ask((un ? un + ' student' + (un === 1 ? ' has' : 's have') + ' not handed in. Their answers so far are counted. ' : '') + 'Every score is saved on this computer, a CSV copy goes to your Downloads, and students go back to the class.', { title: 'Close this test?', ok: 'Close test', cancel: 'Not yet' })) return;
+  // 1. the server's latest scores, so the saved copy is final
+  if (!await finalState() && !await ask('The server did not answer, so the last scores cannot be checked. The copy saved on this computer' + (savedAt ? ' at ' + new Date(savedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '') + ' is what the Gradebook will use.', { title: 'Close without the latest scores?', ok: 'Close anyway', cancel: 'Wait', danger: true })) return;
+  if (T.hasDraw) await captureDraws(); // only a test that was started with drawings before they were taken out
+  // 2. saved in this browser, and confirmed. If it cannot be saved the test stays open: the server still has the scores.
+  T.closedHere = true;
+  if (!await flush()) { T.closedHere = false; return tell('The scores could not be saved in this browser, so the test was not closed. Use Back up everything, free some space, and try again.', { title: 'Not closed' }); }
+  closing = true; store.removeItem(DEF);
+  downloadResults(record()); toast('Closed. Scores are saved on this computer and a CSV copy is in your Downloads. Open the Gradebook for Part A and Skyward.', { label: 'Gradebook', f: () => { location.href = '/gradebook?code=' + code; }, ms: 14000 });
   ws.send({ t: 'tclose' });
 }
 
@@ -415,14 +455,25 @@ function downloadResults(r) {
   h('a', { href: URL.createObjectURL(new Blob([testCsv(r)], { type: 'text/csv' })), download: 'draw-it-out-' + slug + '-' + r.code + '-' + new Date(r.at).toISOString().slice(0, 10) + '.csv' }).click();
 }
 
+// the server restarted after a test ended: say what is safe, instead of starting an empty test again
+function forgotCard() {
+  const r = past.find(x => x.id === forgot.id), c = h('div', { className: 'tcard' }, h('h2', { textContent: '"' + forgot.title + '" is saved on this computer' }));
+  if (!r) c.append(h('p', { className: 'tnote bad', textContent: 'The server restarted after this test ended, and no saved scores were found in this browser. If you have a CSV from the test or a backup file, that is the copy to use.' }));
+  else c.append(h('p', { className: 'tnote', textContent: 'The server restarted after this test ended, so it no longer has it. Your scores were saved here at ' + new Date(r.saved).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) + ' (' + r.students.filter(s => s.done).length + ' of ' + r.students.length + ' students had handed in). Nothing is lost: Part A and Skyward are on the Gradebook.' }));
+  c.append(h('div', { className: 'trow' }, h('a', { className: 'b pri', href: '/gradebook?code=' + code, textContent: 'Open the Gradebook', style: 'text-decoration:none' }),
+    ...(r ? [h('button', { className: 'b', type: 'button', textContent: 'Download results (CSV)', onclick: () => downloadResults(r) })] : []),
+    h('button', { className: 'b', type: 'button', textContent: 'Dismiss', onclick: () => { forgot = null; setup(); } })));
+  return c;
+}
+
 // ---- past tests (saved in this browser) ----
 function pastCard() {
   const c = h('div', { className: 'tcard' }, h('h2', { textContent: 'Past tests' }));
   past.forEach(r => {
     const ok = r.students.filter(s => s.graded), avg = ok.length ? ok.reduce((a, s) => a + s.total, 0) / ok.length : null, d = new Date(r.at);
     c.append(h('div', { className: 'trow sp', style: 'border-top:1px solid var(--line);padding-top:10px' },
-      h('div', {}, h('b', { textContent: r.title }), h('div', { className: 'tnote', style: 'padding:0;background:none', textContent: d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) + ' · ' + r.students.length + ' students' + (avg == null ? '' : ' · average ' + pct(avg, ok[0].of)) })),
-      h('button', { className: 'b sm', textContent: 'View', onclick: () => viewPast(r) })));
+      h('div', {}, h('b', { textContent: r.title }), h('div', { className: 'tnote', style: 'padding:0;background:none', textContent: d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) + ' · ' + r.students.length + (r.students.length === 1 ? ' student' : ' students') + (avg == null ? '' : ' · average ' + pct(avg, ok[0].of)) })),
+      h('div', { className: 'trow', style: 'gap:6px' }, h('a', { className: 'b sm', href: '/gradebook?code=' + code, textContent: 'Gradebook', style: 'text-decoration:none' }), h('button', { className: 'b sm', textContent: 'View', onclick: () => viewPast(r) }))));
   });
   return c;
 }
