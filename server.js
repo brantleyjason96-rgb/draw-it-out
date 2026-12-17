@@ -641,11 +641,11 @@ wss.on('connection', (ws, req) => {
       }
       // the student's own copy is the source of truth, so a server restart or dropped connection loses nothing.
       // A freshly loaded page (have=false) with nothing drawn must not wipe the saved drawing; it gets it sent back instead.
-      if (Array.isArray(m.objs) && (m.objs.length || m.have) && !r.picks.includes(s.id) && !r.test) s.objs = cleanList(m.objs, dm(s));
+      if (Array.isArray(m.objs) && (m.objs.length || m.have) && !r.picks.includes(s.id) && !tests.exists(r)) s.objs = cleanList(m.objs, dm(s));
       s.ws = ws; me = s; room = r; role = 'student';
       // `host` tells a page that is rejoining after a refresh whether a teacher is still in this class, so a student
       // whose lesson has ended is sent back to the join steps instead of sitting in a room nobody is running.
-      tx(ws, r.test ? tests.joinedFor(r, s) : joinedMsg(r, s));
+      tx(ws, tests.exists(r) ? tests.joinedFor(r, s) : joinedMsg(r, s));
       pushJoin(r, s);
       return pushScores(r);
     }
@@ -694,7 +694,7 @@ wss.on('connection', (ws, req) => {
       else if (m.t === 'all') { me.objs = cleanList(m.objs, dm(me)); toWatchers(room, { t: 'all', id: me.id, objs: me.objs }); } // undo/redo/reorder
     } else if (role === 'host') {
       if (tests.hostMsg(room, ws, m)) return;
-      if (room.test && LIVE_ONLY.has(m.t)) return tx(ws, { t: 'note', m: 'A test is open. End and close it before starting a live lesson.' });
+      if (tests.exists(room) && LIVE_ONLY.has(m.t)) return tx(ws, { t: 'note', m: 'A test is open. End and close it before starting a live lesson.' });
       if (m.t === 'q') {
         const c = cleanQuestion(m);
         if (!c) return tx(ws, { t: 'note', m: m.kind === 'sort' ? 'That sort question is not complete: it needs 2 lanes, and 2 cards that each belong in a lane.' : 'That question with movable pieces is not complete: it needs 2 pieces, each with a label and an answer spot.' });
@@ -823,7 +823,7 @@ setInterval(() => {
     tests.sweep(r);
     const live = r.watchers.size || [...r.students.values()].some(s => s.ws);
     if (live) r.last = Date.now();
-    else if (Date.now() - r.last > (r.students.size ? ROOM_WITH_STUDENTS_MS : ROOM_EMPTY_MS)) { clearTimeout(r.fz); clearTimeout(r.undoT); clearTimeout(r.tm); clearTimeout(r.tpt); rooms.delete(code); }
+    else if (Date.now() - r.last > (r.students.size ? ROOM_WITH_STUDENTS_MS : ROOM_EMPTY_MS)) { clearTimeout(r.fz); clearTimeout(r.undoT); clearTimeout(r.tm); tests.drop(r); rooms.delete(code); }
   });
 }, SWEEP_MS);
 

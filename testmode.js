@@ -9,9 +9,12 @@
 //  - while a test exists, students' answers go to the test (never to the live-lesson handlers), and nothing about them is
 //    broadcast to the projector or other students; hosts get a small progress summary instead.
 //
+// A class can run up to MAX_TESTS tests at once (r.tests, a Map by test id): each test has the students it was given (their class-list ids, or "everyone
+// not in another test"), and a student only ever sees, and is only ever scored in, their own test.
+//
 // It is a factory so it can use the validators in server.js without importing the whole server.
 const r2 = v => Math.round(v * 100) / 100;
-const MAX_TQ = 40, MAX_MIN = 180, MAX_EXTRA_MIN = 120;
+const MAX_TQ = 40, MAX_MIN = 180, MAX_EXTRA_MIN = 120, MAX_TESTS = 4, BEAT_MS = +process.env.TEST_BEAT_MS || 5000;
 
 export function makeTests(d) {
   const { tx, live, toHosts, cleanQuestion, cleanObj, cleanList, cleanPlace, cleanPl, pieceRight, dm, cstr, isNum, joinedMsg, MAX_OBJS, MAX_PTS, randomUUID } = d;
@@ -62,8 +65,22 @@ export function makeTests(d) {
       return o;
     });
   }
-  function view(r, s) {
-    const t = r.test; if (!t) return null;
+  // ---- which test is a student in? ----
+  // a test is given to named students (rids, their class-list ids), or to "the rest": everyone not named in another test, late joiners too
+  const list = r => (r.tests ? [...r.tests.values()] : []);
+  const exists = r => !!(r.tests && r.tests.size);
+  const hasAny = (t, s) => t.qs.some((Q, i) => hasAnswer(Q, s.ta && s.ta[i]));
+  function mine(r, s) {
+    if (!exists(r)) return null;
+    if (s.tid && r.tests.has(s.tid)) return r.tests.get(s.tid);
+    const L = list(r), t = (s.rid && L.find(x => x.rids.has(s.rid))) || L.find(x => x.rest) || null;
+    s.tid = t ? t.id : null; return t;
+  }
+  const fresh = (s, t) => { s.tid = t.id; s.ta = {}; s.tcur = 0; s.tdone = false; s.tdoneAt = 0; s.tx = 0; s.tsc = {}; };
+  const wipe = s => { delete s.ta; delete s.tcur; delete s.tdone; delete s.tdoneAt; delete s.tx; delete s.tsc; s.tid = null; };
+  const inTest = (r, t) => [...r.students.values()].filter(s => mine(r, s) === t);
+
+  function view(r, s, t) {
     const tot = totalOf(t, s), shown = t.showScores && s.tdone;
     return {
       id: t.id, title: t.title, state: t.state, n: t.qs.length, qs: t.qs.map(q => ({ kind: q.kind, pts: q.pts })), cur: s.tcur || 0, done: !!s.tdone,
@@ -71,39 +88,42 @@ export function makeTests(d) {
       score: shown ? { pts: tot.pts, of: tot.of, pending: tot.per.filter(p => p.pts === null).length } : null, res: shown ? results(t, s) : null
     };
   }
-  // the message that (re)builds a student's page on the question they are now on
+  // the message that (re)builds a student's page on the question they are now on. A student in no test (while others run) is told to wait.
   function joinedFor(r, s, extra) {
-    const t = r.test;
+    const t = mine(r, s);
+    if (!t) return { ...joinedMsg(r, s), test: null, twait: exists(r), ...extra };
     if (!s.tdone && (t.state === 'ended' || expired(t, s))) { s.tdone = true; s.tdoneAt = Date.now(); } // joining after the test has ended: handed in with whatever there is (none)
-    const i = s.tcur || 0, Q = t.qs[i], a = ans(s, i), v = view(r, s);
+    const i = s.tcur || 0, Q = t.qs[i], a = ans(s, i), v = view(r, s, t);
     return { ...joinedMsg(r, s), q: Q.q, sort: a.sort, pl: a.pl, objs: a.objs, fb: null, done: false, proj: false, frozen: false, pulse: null, timer: v.left == null ? null : { left: v.left }, test: v, ...extra };
   }
-  const hostState = r => {
-    const t = r.test;
-    return {
-      t: 'tstate',
-      test: { id: t.id, title: t.title, state: t.state, minutes: t.minutes, startedAt: t.startedAt, endsAt: t.endsAt, left: t.endsAt ? Math.max(0, t.endsAt - Date.now()) : null, showScores: t.showScores, released: t.released, hasDraw: !autoOnly(t), qs: t.qs.map(q => ({ kind: q.kind, pts: q.pts, text: plain(q.q.question).slice(0, 140) })) },
-      students: [...r.students.values()].map(s => {
-        const tot = totalOf(t, s);
-        return { id: s.id, name: s.name, rid: s.rid || null, live: live(s), cur: s.tcur || 0, answered: t.qs.filter((Q, i) => hasAnswer(Q, s.ta && s.ta[i])).length, ans: t.qs.map((Q, i) => hasAnswer(Q, s.ta && s.ta[i])), last: s.tlast || 0, done: !!s.tdone, doneAt: s.tdoneAt || 0, extra: s.tx || 0, pts: tot.per.map(p => p.pts), total: tot.pts, of: tot.of, graded: tot.graded };
-      })
-    };
-  };
-  // hosts hear about progress at most 4 times a second
-  function changed(r) { if (!r.test || r.tpt) return; r.tpt = setTimeout(() => { r.tpt = null; if (r.test) toHosts(r, hostState(r)); }, 250); }
-  const tellStudent = (r, s) => tx(s.ws, { t: 'tview', test: view(r, s) });
+  // what a teacher page hears about one test. snap is the server's clock when it was made: a saved copy only ever takes a newer one (see tests.js).
+  const hostState = (r, t) => ({
+    t: 'tstate',
+    test: { id: t.id, title: t.title, state: t.state, minutes: t.minutes, startedAt: t.startedAt, endsAt: t.endsAt, left: t.endsAt ? Math.max(0, t.endsAt - Date.now()) : null, showScores: t.showScores, released: t.released, hasDraw: !autoOnly(t), rest: t.rest, rids: [...t.rids], qs: t.qs.map(q => ({ kind: q.kind, pts: q.pts, text: plain(q.q.question).slice(0, 140) })) },
+    snap: Date.now(),
+    waiting: [...r.students.values()].filter(s => !mine(r, s)).map(s => ({ id: s.id, name: s.name, rid: s.rid || null, live: live(s) })),
+    students: inTest(r, t).map(s => {
+      const tot = totalOf(t, s);
+      return { id: s.id, name: s.name, rid: s.rid || null, live: live(s), cur: s.tcur || 0, answered: t.qs.filter((Q, i) => hasAnswer(Q, s.ta && s.ta[i])).length, ans: t.qs.map((Q, i) => hasAnswer(Q, s.ta && s.ta[i])), last: s.tlast || 0, done: !!s.tdone, doneAt: s.tdoneAt || 0, extra: s.tx || 0, pts: tot.per.map(p => p.pts), total: tot.pts, of: tot.of, graded: tot.graded };
+    })
+  });
+  const sendAll = (r, extra) => list(r).forEach(t => toHosts(r, { ...hostState(r, t), ...extra }));
+  // hosts hear about progress at most 4 times a second, and (so a slow or dropped update never leaves a teacher page behind) every few seconds regardless
+  function changed(r) { if (!exists(r) || r.tpt) return; r.tpt = setTimeout(() => { r.tpt = null; if (exists(r)) sendAll(r); }, 250); }
+  function beat(r) { if (!r.thb) { r.thb = setInterval(() => exists(r) ? sendAll(r) : stopBeat(r), BEAT_MS); if (r.thb.unref) r.thb.unref(); } }
+  function stopBeat(r) { clearInterval(r.thb); r.thb = null; }
+  const tellStudent = (r, s, t) => tx(s.ws, { t: 'tview', test: view(r, s, t) });
 
-  function handIn(r, s) {
+  function handIn(r, s, t) {
     if (s.tdone) return;
     s.tdone = true; s.tdoneAt = Date.now();
-    tx(s.ws, { t: 'tdone', test: view(r, s) }); changed(r);
+    tx(s.ws, { t: 'tdone', test: view(r, s, t) }); changed(r);
   }
 
   // A student's own device keeps a copy of their answers. After a server restart the test is started again from the teacher's page;
   // the student page then sends that copy back, once, and only while the server holds nothing of theirs.
-  const hasAny = (t, s) => t.qs.some((Q, i) => hasAnswer(Q, s.ta && s.ta[i]));
-  function sync(r, s, m) {
-    const t = r.test; if (m.id !== t.id || hasAny(t, s) || !m.a || typeof m.a !== 'object') return;
+  function sync(r, s, t, m) {
+    if (m.id !== t.id || hasAny(t, s) || !m.a || typeof m.a !== 'object') return;
     t.qs.forEach((Q, k) => {
       const e = m.a[k]; if (!e || typeof e !== 'object') return;
       const a = ans(s, k); a.objs = cleanList(e.o, dm(s));
@@ -111,24 +131,26 @@ export function makeTests(d) {
       if (Q.q.model) a.pl = cleanPl(rv(t, k), e.p);
     });
     if (Number.isInteger(m.cur) && m.cur >= 0 && m.cur < t.qs.length) s.tcur = m.cur;
-    if (m.done === true && !s.tdone) { s.tdone = true; s.tdoneAt = Date.now(); }
+    if (m.done === true && !s.tdone) { s.tdone = true; s.tdoneAt = isNum(m.at) && m.at > 1.6e12 && m.at <= Date.now() ? Math.round(m.at) : Date.now(); }
     tx(s.ws, joinedFor(r, s, { undo: true })); changed(r);
   }
 
   // ---- the student's side ----
   // returns true when the message was dealt with here (every student message is, while a test exists)
   function studentMsg(r, s, m) {
-    const t = r.test; if (!t) return false;
+    if (!exists(r)) return false;
+    const t = mine(r, s);
+    if (!t) return true; // waiting for the teacher to add them to a test
     if (m.t === 'bye' || m.t === 'size') return true; // leaving would lose the answers; the page keeps its shape for the whole test
-    if (m.t === 'tsync') { sync(r, s, m); return true; }
+    if (m.t === 'tsync') { sync(r, s, t, m); return true; }
     if (t.state !== 'open' || s.tdone) return true;
-    if (expired(t, s)) { handIn(r, s); return true; }
+    if (expired(t, s)) { handIn(r, s, t); return true; }
     const i = s.tcur || 0, Q = t.qs[i], a = ans(s, i), was = hasAnswer(Q, a);
     if (m.t === 'tgo') {
       const j = m.i; if (!Number.isInteger(j) || j < 0 || j >= t.qs.length || j === i) return true;
       s.tcur = j; s.tlast = Date.now(); tx(s.ws, joinedFor(r, s, { undo: true })); changed(r); return true;
     }
-    if (m.t === 'tdone') { handIn(r, s); return true; }
+    if (m.t === 'tdone') { handIn(r, s, t); return true; }
     if (m.t === 'set') {
       const o = cleanObj(m.o, dm(s)); if (!o) return true;
       const k = a.objs.findIndex(x => x.id === o.id);
@@ -144,17 +166,23 @@ export function makeTests(d) {
     else if (m.t === 'sort') { if (Q.kind !== 'sort') return true; a.sort = cleanPlace(rv(t, i), m.p); tx(s.ws, { t: 'sorted', p: a.sort, done: false }); }
     else if (m.t === 'place') { if (!Q.q.model) return true; a.pl = cleanPl(rv(t, i), m.p); }
     else return true; // pulse and anything else: nothing to do in a test
-    s.tlast = Date.now(); if (was !== hasAnswer(Q, a)) tellStudent(r, s); // the question numbers on the student's page show which are answered
+    s.tlast = Date.now(); if (was !== hasAnswer(Q, a)) tellStudent(r, s, t); // the question numbers on the student's page show which are answered
     changed(r);
     return true;
   }
 
   // ---- the teacher's side ----
   const note = (ws, m) => tx(ws, { t: 'note', m });
+  const cleanRids = v => (Array.isArray(v) ? [...new Set(v.filter(x => typeof x === 'string' && /^[a-z0-9]{4,12}$/.test(x)))].slice(0, 200) : []);
   function start(r, ws, m) {
-    if (r.test && r.test.state === 'open') return note(ws, 'A test is already open. End it first.');
+    if (!r.tests) r.tests = new Map();
+    if (r.tests.size >= MAX_TESTS) return note(ws, 'A class can run up to ' + MAX_TESTS + ' tests at once. Close one first.');
     if (!Array.isArray(m.qs) || !m.qs.length) return note(ws, 'Pick at least one question.');
     if (m.qs.length > MAX_TQ) return note(ws, 'A test can have up to ' + MAX_TQ + ' questions.');
+    const rids = cleanRids(m.rids), rest = rids.length ? m.rest === true : m.rest !== false;
+    if (typeof m.id === 'string' && r.tests.has(m.id)) return note(ws, 'That test is already open.');
+    const other = list(r).find(x => x.rest);
+    if (rest && other) return note(ws, other.state === 'open' ? 'A test is already open for the whole class. Close it first, or choose which students take the new one.' : 'A finished test for the whole class has not been closed yet (it keeps its scores until you close it). Close it first, or choose which students take the new one.');
     const qs = [];
     for (let k = 0; k < m.qs.length; k++) {
       const c = m.qs[k] && typeof m.qs[k] === 'object' ? cleanQuestion(m.qs[k]) : null;
@@ -166,55 +194,83 @@ export function makeTests(d) {
     // after a server restart the teacher's page sends the same test again with what is left of its time (left) and when it began (at)
     const endsAt = minutes ? now + (isNum(m.left) && m.left > 0 ? Math.min(m.left, minutes * 60e3) : minutes * 60e3) : null;
     const at = isNum(m.at) && m.at > 1.6e12 && m.at <= now ? Math.round(m.at) : endsAt ? endsAt - minutes * 60e3 : now;
-    r.test = { id: typeof m.id === 'string' && /^[a-z0-9]{6,20}$/.test(m.id) ? m.id : randomUUID().replace(/-/g, '').slice(0, 10), title: cstr(m.title, 80) || 'Test', qs, minutes, startedAt: at, endsAt, state: 'open', released: false, showScores: m.showScores !== false };
-    r.students.forEach(s => { s.ta = {}; s.tcur = 0; s.tdone = false; s.tdoneAt = 0; s.tx = 0; s.tsc = {}; });
-    r.students.forEach(s => tx(s.ws, joinedFor(r, s, { undo: true })));
-    toHosts(r, hostState(r));
+    const id = typeof m.id === 'string' && /^[a-z0-9]{6,20}$/.test(m.id) ? m.id : randomUUID().replace(/-/g, '').slice(0, 10);
+    const t = { id, title: cstr(m.title, 80) || 'Test', qs, minutes, startedAt: at, endsAt, state: 'open', released: false, showScores: m.showScores !== false, rids: new Set(rids), rest };
+    // students named for this test take it, unless they are already working in another one (they stay where their work is)
+    let kept = 0;
+    r.tests.set(id, t);
+    r.students.forEach(s => {
+      const cur = s.tid && r.tests.get(s.tid);
+      if (!((s.rid && t.rids.has(s.rid)) || (t.rest && !cur))) return;
+      if (cur && cur !== t && (s.tdone || hasAny(cur, s))) { kept++; return; }
+      fresh(s, t);
+    });
+    beat(r);
+    r.students.forEach(s => { if (mine(r, s) === t || !mine(r, s)) tx(s.ws, joinedFor(r, s, { undo: true })); });
+    if (kept) note(ws, kept + (kept === 1 ? ' student was' : ' students were') + ' already working in another test and stayed there.');
+    sendAll(r);
   }
-  function end(r) {
-    const t = r.test; if (!t || t.state !== 'open') return;
-    t.state = 'ended'; r.students.forEach(s => handIn(r, s));
-    toHosts(r, hostState(r));
+  function end(r, t) {
+    if (t.state !== 'open') return;
+    t.state = 'ended'; inTest(r, t).forEach(s => handIn(r, s, t));
+    sendAll(r);
   }
-  function close(r) {
-    if (!r.test) return;
-    clearTimeout(r.tpt); r.tpt = null; r.test = null;
-    r.students.forEach(s => { delete s.ta; delete s.tcur; delete s.tdone; delete s.tdoneAt; delete s.tx; delete s.tsc; tx(s.ws, { ...joinedMsg(r, s), undo: true, test: null, tclosed: true }); });
+  function closeOne(r, t) {
+    const who = inTest(r, t); r.tests.delete(t.id);
+    who.forEach(s => wipe(s));
+    if (!exists(r)) { clearTimeout(r.tpt); r.tpt = null; stopBeat(r); }
+    who.forEach(s => tx(s.ws, { ...joinedMsg(r, s), undo: true, test: null, tclosed: true, twait: exists(r) }));
+    toHosts(r, { t: 'tstate', test: null, closed: t.id }); sendAll(r);
+  }
+  function close(r) { // every test in the class (Clear class)
+    if (!exists(r)) return;
+    list(r).forEach(t => closeOne(r, t));
     toHosts(r, { t: 'tstate', test: null });
   }
-  function release(r, on) {
-    const t = r.test; if (!t) return;
-    t.released = !!on; r.students.forEach(s => s.tdone && tellStudent(r, s)); toHosts(r, hostState(r));
+  function drop(r) { clearTimeout(r.tpt); r.tpt = null; stopBeat(r); }
+  function release(r, t, on) {
+    t.released = !!on; inTest(r, t).forEach(s => s.tdone && tellStudent(r, s, t)); sendAll(r);
   }
   function hostMsg(r, ws, m) {
     if (!/^t[a-z]+$/.test(m.t)) return false;
-    const t = r.test;
     if (m.t === 'tstart') { start(r, ws, m); return true; }
-    if (!t) { if (m.t === 'tget' || m.t === 'tstate') return tx(ws, { t: 'tstate', test: null }), true; return false; }
-    if (m.t === 'tstate') tx(ws, hostState(r));
-    else if (m.t === 'tend') end(r);
-    else if (m.t === 'tclose') close(r);
-    else if (m.t === 'trelease') release(r, m.on !== false);
-    else if (m.t === 'treopen') { const s = r.students.get(m.id); if (s && s.tdone && t.state === 'open') { s.tdone = false; s.tdoneAt = 0; tx(s.ws, joinedFor(r, s, { undo: true })); changed(r); } }
+    const L = list(r);
+    if (!L.length) { if (m.t === 'tget' || m.t === 'tstate') return tx(ws, { t: 'tstate', test: null, n: m.n }), true; return false; }
+    if (m.t === 'tstate' && m.tid === undefined) { L.forEach(t => tx(ws, { ...hostState(r, t), n: m.n })); return true; } // every test, each stamped with the request's n
+    // which test is this about? the one named by tid, or the only one
+    const t = typeof m.tid === 'string' ? r.tests.get(m.tid) : L.length === 1 ? L[0] : null;
+    if (!t) { note(ws, typeof m.tid === 'string' ? 'That test is no longer open.' : 'Say which test: more than one is open.'); return true; }
+    if (m.t === 'tstate') tx(ws, { ...hostState(r, t), n: m.n });
+    else if (m.t === 'tend') end(r, t);
+    else if (m.t === 'tclose') closeOne(r, t);
+    else if (m.t === 'trelease') release(r, t, m.on !== false);
+    else if (m.t === 'treopen') { const s = r.students.get(m.id); if (s && mine(r, s) === t && s.tdone && t.state === 'open') { s.tdone = false; s.tdoneAt = 0; tx(s.ws, joinedFor(r, s, { undo: true })); changed(r); } }
+    else if (m.t === 'tassign') { // put a student into this test (a student who joined after it started, or moved by mistake). Never takes away work.
+      const s = r.students.get(m.id), cur = s && mine(r, s);
+      if (!s || cur === t) return true;
+      if (cur && (s.tdone || hasAny(cur, s))) return note(ws, s.name + ' has already worked in another test, so they stay there.'), true;
+      if (t.state !== 'open') return note(ws, 'That test has ended.'), true;
+      fresh(s, t); tx(s.ws, joinedFor(r, s, { undo: true })); sendAll(r);
+    }
     else if (m.t === 'textra') {
       const s = r.students.get(m.id), min = Math.round(+m.min);
-      if (!s || !t.endsAt || !(min >= 1 && min <= MAX_EXTRA_MIN)) return true;
-      s.tx = Math.min(MAX_EXTRA_MIN * 60e3, (s.tx || 0) + min * 60e3); tx(s.ws, { t: 'timer', left: leftFor(t, s) }); tellStudent(r, s); changed(r);
+      if (!s || mine(r, s) !== t || !t.endsAt || !(min >= 1 && min <= MAX_EXTRA_MIN)) return true;
+      s.tx = Math.min(MAX_EXTRA_MIN * 60e3, (s.tx || 0) + min * 60e3); tx(s.ws, { t: 'timer', left: leftFor(t, s) }); tellStudent(r, s, t); changed(r);
     } else if (m.t === 'tscore') { // the teacher's points (and an optional note) on a Draw question; p:null takes the score back
       const s = r.students.get(m.id), i = m.q;
-      if (!s || !Number.isInteger(i) || i < 0 || i >= t.qs.length || t.qs[i].kind !== 'draw') return true;
+      if (!s || mine(r, s) !== t || !Number.isInteger(i) || i < 0 || i >= t.qs.length || t.qs[i].kind !== 'draw') return true;
       s.tsc = s.tsc || {};
       if (m.p === null || m.p === undefined) delete s.tsc[i];
       else if (isNum(m.p) && m.p >= 0 && m.p <= t.qs[i].pts) s.tsc[i] = { p: Math.round(m.p * 2) / 2, c: cstr(m.c, 300) };
       else return true;
-      toHosts(r, { t: 'tscored', id: s.id, q: i, p: s.tsc[i] ? s.tsc[i].p : null, c: s.tsc[i] ? s.tsc[i].c : '' });
-      if (s.tdone) tellStudent(r, s); // the student's page updates when a drawing gets scored
+      toHosts(r, { t: 'tscored', tid: t.id, id: s.id, q: i, p: s.tsc[i] ? s.tsc[i].p : null, c: s.tsc[i] ? s.tsc[i].c : '' });
+      if (s.tdone) tellStudent(r, s, t); // the student's page updates when a drawing gets scored
       changed(r);
     } else if (m.t === 'tget') { // everything the teacher needs to grade one question across the class
       const i = m.q; if (!Number.isInteger(i) || i < 0 || i >= t.qs.length) return true;
       const Q = t.qs[i];
       tx(ws, {
-        t: 'tq', i, kind: Q.kind, pts: Q.pts, question: Q.q, items: [...r.students.values()].map(s => {
+        t: 'tq', tid: t.id, i, kind: Q.kind, pts: Q.pts, question: Q.q, items: inTest(r, t).map(s => {
           const a = (s.ta && s.ta[i]) || { objs: [], sort: {}, pl: {} }, sc = qScore(t, i, s);
           return { id: s.id, name: s.name, rid: s.rid || null, done: !!s.tdone, bw: s.bw, bh: s.bh, answered: hasAnswer(Q, a), pts: sc.pts, c: sc.c || '', right: sc.right, total: sc.total, ...(Q.kind === 'draw' ? { objs: a.objs } : {}), ...(Q.kind === 'pieces' ? { pl: a.pl } : {}) };
         })
@@ -222,12 +278,11 @@ export function makeTests(d) {
     } else return false;
     return true;
   }
-  // a teacher page that connects (or reconnects) hears the state of the test at once
-  const hello = (r, ws) => { if (r.test) tx(ws, hostState(r)); };
+  // a teacher page that connects (or reconnects) hears the state of every test at once
+  const hello = (r, ws) => { list(r).forEach(t => tx(ws, hostState(r, t))); };
   // run from the server's regular sweep: a student whose time (plus any extra) is up is handed in even if their page went quiet
   function sweep(r) {
-    const t = r.test; if (!t || t.state !== 'open' || !t.endsAt) return;
-    r.students.forEach(s => { if (!s.tdone && expired(t, s)) handIn(r, s); });
+    list(r).forEach(t => { if (t.state !== 'open' || !t.endsAt) return; inTest(r, t).forEach(s => { if (!s.tdone && expired(t, s)) handIn(r, s, t); }); });
   }
-  return { studentMsg, hostMsg, hello, sweep, joinedFor, close, active: r => !!(r.test && r.test.state === 'open'), exists: r => !!r.test };
+  return { studentMsg, hostMsg, hello, sweep, joinedFor, close, drop, exists, active: r => list(r).some(t => t.state === 'open') };
 }

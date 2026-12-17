@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import WebSocket from 'ws';
 
 const PORT = 4100 + Math.floor(Math.random() * 500);
-const srv = spawn('node', ['server.js'], { env: { ...process.env, PORT, MAX_PER_IP: '1000' }, stdio: 'ignore' }); // the suite opens more sockets than one school would; the limit itself is tested on its own server below
+const srv = spawn('node', ['server.js'], { env: { ...process.env, PORT, MAX_PER_IP: '1000', TEST_BEAT_MS: '600' }, stdio: 'ignore' }); // the suite opens more sockets than one school would; the limit itself is tested on its own server below
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 await sleep(600);
 
@@ -1180,7 +1180,7 @@ await test('mastery: a closed test feeds the dashboard, one score per student pe
 
 await test('tests: a question\'s tags are kept on this computer and never go to the server', () => {
   const src = fs.readFileSync('public/tests.js', 'utf8');
-  assert.ok(/store\[DEF\] = JSON\.stringify\(\{ \.\.\.def, tags \}\)/.test(src), 'the local copy keeps the tags');
+  assert.ok(/saveDef\(def\.id, \{ \.\.\.def, tags,/.test(src), 'the local copy keeps the tags');
   assert.ok(src.includes("ws.send({ t: 'tstart', ...def })") && !/def\s*=\s*\{[^}]*tags/.test(src), 'the message to the server is built from def, which has no tags');
   assert.ok(/tags: tg\[i\] \|\| \[\]/.test(src), 'the saved test record carries them');
 });
@@ -2043,13 +2043,15 @@ await test('tests: after a server restart the teacher page starts the same test 
 
 await test('tests: close waits for the latest scores and a confirmed save, and an ended test is never started again after a server restart', () => {
   const src = fs.readFileSync('public/tests.js', 'utf8'), tc = fs.readFileSync('public/tcommon.js', 'utf8');
-  const close = src.slice(src.indexOf('async function closeTest()'), src.indexOf('// ---- 3. grading ----'));
-  assert.ok(close.indexOf('finalState()') > 0 && close.indexOf('finalState()') < close.indexOf('await flush()') && close.indexOf('await flush()') < close.indexOf("ws.send({ t: 'tclose' })"), 'ask the server, then save, then close');
-  assert.ok(/if \(!await flush\(\)\) \{[^}]*return tell\(/.test(close), 'a failed save keeps the test open and says so');
-  assert.ok(close.includes('downloadResults(record())'), 'every Close test saves a CSV');
-  assert.ok(/if \(d\.ended\) \{ forgot = d; store\.removeItem\(DEF\); return false; \}/.test(src), 'a test that had ended is not restarted on the server');
-  assert.ok(src.includes("if (!r.students.length && old && old.students && old.students.length)"), 'a record with students is never replaced by one with none');
+  const close = src.slice(src.indexOf('async function closeTest(x)'), src.indexOf('// ---- 3. grading ----'));
+  assert.ok(close.indexOf('finalState(x,') > 0 && close.indexOf('finalState(x,') < close.indexOf('await flush(x)') && close.indexOf('await flush(x)') < close.indexOf("ws.send({ t: 'tclose', tid: x.id })"), 'ask the server, then save, then close');
+  assert.ok(/if \(!await flush\(x\)\) \{ x\.closedHere = false;[^}]*return tell\(/.test(close), 'a failed save keeps the test open and says so');
+  assert.ok(close.includes('downloadResults(rec); downloadTestJson(rec)'), 'every Close test saves a CSV and a backup file');
+  assert.ok(close.includes('Save and finish later') && close.includes('Keep waiting') && close.includes('for (let round = 1; !got; round++)'), 'a slow server is waited for, with a way to save now and finish later');
+  assert.ok(/if \(d\.ended\) \{ if \(!forgots\.some\(f => f\.id === d\.id\)\) forgots\.push\(d\); dropDef\(d\.id\); return; \}/.test(src), 'a test that had ended is not restarted on the server');
+  assert.ok(src.includes("if (!r.students.length && old && old.students && old.students.length && !r.closed && !x.later)"), 'a record with students is never replaced by one with none');
   assert.ok(src.includes("id: 'tsave'") && src.includes('Saved on this computer at '), 'the page shows when it was last saved');
+  assert.ok(src.includes('function mergeRecord(') && src.includes('r.snap < old.snap') && src.includes('(o.done && !s.done)'), 'a saved copy only moves forward: older updates and lost hand-ins never replace newer ones');
   assert.ok(/closed: !!r\.closed/.test(tc), 'a restored backup keeps which tests were closed');
 });
 
@@ -2069,7 +2071,85 @@ await test('tests: drawing questions are not part of a test in this version, and
   assert.ok(src.includes('disabled: k === \'draw\'') && src.includes('Draw · not in tests yet'), 'and the setup screen says why');
   assert.ok(src.includes("[['students', 'Students'], ...(T.hasDraw ? [['grade', 'Grade questions']] : [])]"), 'no Results tab; Grade questions only for a test that already has drawings');
   assert.ok(src.includes("href: '/gradebook?code=' + code, textContent: 'Gradebook'"), 'Past tests link to the Gradebook');
-  assert.ok(src.includes('function renderGrade()') && src.includes('function captureDraws()') || src.includes('async function captureDraws()'), 'the drawing code is switched off, not deleted');
+  assert.ok(src.includes('function renderGrade()') && src.includes('async function captureDraws('), 'the drawing code is switched off, not deleted');
+});
+
+// ---- Tests mode round two: two tests at once, a heartbeat, a guard against replacing a finished test (see TESTING_V2_PLAN.md) ----
+const MC = 'MULT', xh = client(); await xh.ready;
+xh.send({ t: 'host', code: MC, key: KEY, setup: { teams, roster: [{ rid: 'm0001', ini: 'aa', team: 'ta' }, { rid: 'm0002', ini: 'bb', team: 'ta' }, { rid: 'm0003', ini: 'cc', team: 'tb' }], cap: false } }); await xh.wait('state');
+const xj = async rid => { const c = client(); await c.ready; c.send({ t: 'join', code: MC, rid, bw: 800, bh: 500 }); c.joined = await c.wait('joined'); return c; };
+const [xa, xb, xc] = [await xj('m0001'), await xj('m0002'), await xj('m0003')];
+const TQ_PIECES2 = { ...MODEL(), pts: 3 };
+
+await test('two tests at once: each student is in only the test they were given, with its own questions, scores and timer', async () => {
+  xh.clear(); xh.send({ t: 'tstart', id: 'multi0001', title: 'Test A', qs: [TQ_SORT], rids: ['m0001', 'm0002'], minutes: 20 });
+  const a = await xh.wait('tstate'); assert.equal(a.test.id, 'multi0001'); assert.deepEqual(a.students.map(x => x.name).sort(), ['AA', 'BB']);
+  assert.equal(a.test.rest, false); assert.deepEqual(a.waiting.map(x => x.name), ['CC'], 'a student in no test is told to wait');
+  const w = await xc.wait('joined'); assert.equal(w.test, null); assert.equal(w.twait, true);
+  xc.clear(); xc.send({ t: 'sort', p: TSORT }); await sleep(60); assert.ok(!xc.last('sorted'), 'a waiting student cannot answer anything');
+  xh.clear(); xh.send({ t: 'tstart', id: 'multi0002', title: 'Test B', qs: [TQ_PIECES2, TQ_SORT] });
+  await sleep(120); const all = xh.got.filter(m => m.t === 'tstate' && m.test); const b = all.filter(m => m.test.id === 'multi0002').pop();
+  assert.ok(b && b.test.rest, 'the second test takes everyone not named in the first');
+  assert.deepEqual(b.students.map(x => x.name), ['CC']); assert.equal(b.test.minutes, 0);
+  const jc = await xc.wait('joined'); assert.equal(jc.test.id, 'multi0002'); assert.equal(jc.test.n, 2);
+  const ja = xa.last('joined'); assert.equal(ja.test.id, 'multi0001'); assert.equal(ja.test.n, 1); assert.ok(ja.test.left > 0, 'test A has a timer, test B does not');
+  assert.equal(jc.test.left, null);
+});
+
+await test('two tests at once: scores, hand-in and ending are separate', async () => {
+  xa.clear(); xc.clear(); xa.send({ t: 'sort', p: TSORT }); await xa.wait('sorted');
+  xa.send({ t: 'tdone' }); assert.deepEqual((await xa.wait('tdone')).test.score, { pts: 3, of: 4, pending: 0 });
+  xh.clear(); xh.send({ t: 'tstate', n: 7 }); await sleep(120);
+  const msgs = xh.got.filter(m => m.t === 'tstate'); assert.equal(msgs.length, 2, 'a state request with no test named answers for every test'); assert.ok(msgs.every(m => m.n === 7 && m.snap > 1.6e12), 'each reply carries the request number and the server time');
+  assert.equal(msgs.find(m => m.test.id === 'multi0001').students.find(x => x.name === 'AA').done, true);
+  assert.equal(msgs.find(m => m.test.id === 'multi0002').students.every(x => !x.done), true);
+  xh.clear(); xh.send({ t: 'tend' }); assert.match((await xh.wait('note')).m, /which test/i, 'with two tests open, ending needs to say which');
+  xh.clear(); xh.send({ t: 'tend', tid: 'multi0001' }); await sleep(120);
+  assert.equal(xb.last('tdone').test.state, 'ended', 'test A ended: its other student is handed in');
+  assert.ok(!xc.last('tdone'), 'test B is still going');
+  assert.equal(xh.got.filter(m => m.t === 'tstate' && m.test.id === 'multi0002').pop().test.state, 'open');
+});
+
+await test('two tests at once: a test for everyone cannot start twice, and a finished test is never silently replaced', async () => {
+  xh.clear(); xh.send({ t: 'tstart', title: 'Third', qs: [TQ_SORT] }); assert.match((await xh.wait('note')).m, /already open for the whole class/);
+  xh.clear(); xh.send({ t: 'tclose', tid: 'multi0002' }); await sleep(100); // B closes: C goes back to waiting while A is still around
+  const wc = xc.last('joined'); assert.equal(wc.test, null); assert.equal(wc.tclosed, true); assert.equal(wc.twait, true);
+  xh.clear(); xh.send({ t: 'tstart', id: 'multi0003', title: 'Test C', qs: [TQ_SORT], rids: ['m0003'] }); await sleep(100);
+  assert.equal(xc.last('joined').test.id, 'multi0003'); assert.equal(xh.got.filter(m => m.t === 'tstate' && m.test).pop().waiting.length, 0);
+  xh.clear(); xh.send({ t: 'tstart', id: 'multi0004', title: 'Everyone', qs: [TQ_SORT] }); await sleep(100);
+  assert.ok(!xh.last('note'), 'with only named-student tests around, a test for the rest may start');
+  xh.clear(); xh.send({ t: 'tstart', title: 'Again', qs: [TQ_SORT] }); assert.match((await xh.wait('note')).m, /already open for the whole class/);
+  xh.send({ t: 'tend', tid: 'multi0004' }); await sleep(100); xh.clear();
+  xh.send({ t: 'tstart', title: 'Again', qs: [TQ_SORT] }); assert.match((await xh.wait('note')).m, /has not been closed yet/, 'an ended test keeps its scores until it is closed: it cannot be replaced');
+});
+
+await test('two tests at once: a student can be moved into a test, but never away from work they have done', async () => {
+  xh.clear(); xh.send({ t: 'tassign', tid: 'multi0003', id: xa.joined.id }); assert.match((await xh.wait('note')).m, /already worked in another test/);
+  xh.send({ t: 'tclose', tid: 'multi0003' }); await sleep(60);
+});
+
+await test('the server keeps teacher pages up to date by itself, so a slow or dropped update never leaves a saved copy behind', async () => {
+  const hb = client(); await hb.ready; hb.send({ t: 'host', code: 'BEAT', key: KEY }); await hb.wait('state');
+  const s1 = client(); await s1.ready; s1.send({ t: 'join', code: 'BEAT', name: 'Bea', bw: 800, bh: 500 }); await s1.wait('joined');
+  hb.send({ t: 'tstart', title: 'Beat', qs: [TQ_SORT] }); await hb.wait('tstate'); hb.clear();
+  await sleep(1700); assert.ok(hb.got.filter(m => m.t === 'tstate').length >= 2, 'a full state arrives every few seconds with nothing changing');
+  hb.send({ t: 'tclose' }); await sleep(100); const n = hb.got.length; await sleep(1300); assert.equal(hb.got.length, n, 'and stops when the test is closed');
+});
+
+await test('round two (browser code): receipts on the student device, safe saving, the Gradebook wording, Restore and Purge', () => {
+  const stu = fs.readFileSync('public/teststu.js', 'utf8'), tc = fs.readFileSync('public/tcommon.js', 'utf8'), gb = fs.readFileSync('public/gradebook.js', 'utf8'), tt = fs.readFileSync('public/tests.js', 'utf8'), sets = fs.readFileSync('public/sets.html', 'utf8');
+  assert.ok(!/sessionStorage/.test(stu) && stu.includes('localStorage[SK(test.id)]') && stu.includes('KEEP_MS'), 'the student device keeps its receipt in localStorage and drops it after 36 hours');
+  assert.ok(stu.includes('twait') && stu.includes('Your teacher will start your test soon.'), 'a student in no test is told to wait');
+  assert.ok(tt.includes('const saveRecord = x =>') && tt.includes('x.q = (x.q || Promise.resolve())'), 'saves of one test run one after another');
+  assert.ok(tt.includes("document.addEventListener('visibilitychange', () => { if (!document.hidden) pull(); })") && tt.includes("addEventListener('online', pull)"), 'the page asks the server for the latest when it wakes or reconnects');
+  assert.ok(tt.includes('setTimeout(() => { if (x.T) saveRecord(x); }, 300)'), 'a change is saved a third of a second later, not at the next convenient moment');
+  assert.ok(gb.includes("const notIn = t => (t.closed ? 'Not handed in' : 'Waiting for last scores')") && !/chip\('Not handed in'/.test(gb), 'an unclosed test never says Not handed in about a student whose hand-in may not have arrived');
+  assert.ok(gb.includes('Restore from a file…') && gb.includes('restoreTestFile(') && gb.includes('Purge scores…'), 'Restore and Purge are on the Gradebook');
+  assert.ok(gb.includes("typed.value.trim().toUpperCase() !== 'PURGE'") && gb.includes('purge.backed || own.checked') && gb.includes('not ticked Entered in Skyward'), 'Purge needs a backup (or your word), a typed confirmation, and warns about totals not yet entered');
+  const p0 = tc.indexOf('async function purgeTests('), pg = tc.slice(p0, tc.indexOf('\n', p0));
+  assert.ok(pg.includes('testDelete(id)') && !/lessons|do_team|sets/.test(pg) && tc.includes("d.transaction('tests', 'readwrite'); tx.objectStore('tests').delete(id)"), 'purging deletes saved test results only');
+  assert.ok(tc.includes('navigator.storage.persist') && tc.includes('showDirectoryPicker') && tc.includes('const testJson = r =>'), 'persistent storage, an optional backup folder, and a restorable test file');
+  assert.ok(sets.includes('id="gtest"') && sets.includes("'/tests?'") && tt.includes("sp.get('set')") && tt.includes('function runAgain('), 'Give as test on a question set, and Run again on a finished test');
 });
 
 console.log(pass + ' passed'); srv.kill();

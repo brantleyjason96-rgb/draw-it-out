@@ -3,20 +3,25 @@
 // numbers and the Hand in button, and the screen a student sees after handing in. The server decides what a student may see:
 // a score and how each question went once they hand in (a drawing not graded yet is marked as such).
 const TS = (() => {
-  let test = null, send = () => {}, grab = () => null, confirming = false, sentEnd = false, bar = null, ov = null, opener = null, ready = false;
+  let test = null, send = () => {}, grab = () => null, confirming = false, sentEnd = false, bar = null, ov = null, opener = null, ready = false, waiting = false;
   const synced = {}; // test ids this page has already sent its copy for (so a refused copy is never sent again)
   const SK = id => 'do_ta_' + id;
-  const load = id => { try { return JSON.parse(sessionStorage[SK(id)] || 'null'); } catch { return null; } };
+  // This device's own copy of the answers, and of the hand-in. It is a receipt: if the server forgets the test (a restart) the teacher's page starts it again
+  // and this copy goes back, so a student who had handed in is still handed in. It is kept in localStorage (a closed tab or a restarted Chromebook keeps it),
+  // removed when the teacher closes the test, and in any case after 36 hours.
+  const KEEP_MS = 36 * 3600e3;
+  const load = id => { try { const o = JSON.parse(localStorage[SK(id)] || 'null'); return o && o.t && Date.now() - o.t > KEEP_MS ? null : o; } catch { return null; } };
   const has = e => !!e && ((e.o && e.o.length) || Object.keys(e.s || {}).length || Object.keys(e.p || {}).length);
-  // the page's own copy of this student's answers, for a server restart (kept for this tab only; it is cleared when the test is closed)
   function capture(done) {
     if (!test || !ready || (test.done && !done)) return;
     const st = load(test.id) || { a: {}, cur: 0, done: false };
     if (!test.done) { const g = grab(); if (g) st.a[test.cur] = { o: g.o, s: g.s, p: g.p }; st.cur = test.cur; }
-    if (done || test.done) st.done = true;
-    try { const j = JSON.stringify(st); if (j.length < 1.5e6) sessionStorage[SK(test.id)] = j; } catch {}
+    if ((done || test.done) && !st.done) { st.done = true; st.at = Date.now(); }
+    st.t = Date.now();
+    try { const j = JSON.stringify(st); if (j.length < 1.5e6) localStorage[SK(test.id)] = j; } catch {}
   }
-  const forget = () => { try { Object.keys(sessionStorage).filter(k => k.startsWith('do_ta_')).forEach(k => sessionStorage.removeItem(k)); } catch {} };
+  const forget = () => { try { Object.keys(localStorage).filter(k => k.startsWith('do_ta_')).forEach(k => localStorage.removeItem(k)); } catch {} };
+  const prune = () => { try { Object.keys(localStorage).filter(k => k.startsWith('do_ta_')).forEach(k => { let o = null; try { o = JSON.parse(localStorage[k]); } catch {} if (!o || !o.t || Date.now() - o.t > KEEP_MS) localStorage.removeItem(k); }); } catch {} };
   const t = s => LANG.t(s);
   const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const num = n => String(Math.round(n * 100) / 100);
@@ -97,7 +102,7 @@ const TS = (() => {
 
   function render() {
     ensure();
-    if (!test) { bar.hidden = true; ov.hidden = true; confirming = false; return; }
+    if (!test) { bar.hidden = true; confirming = false; ov.hidden = !waiting; document.body.classList.toggle('tshut', waiting); if (waiting) { ov.textContent = ''; const c = mk('div', 'tcard'), h = mk('h2', null, t('Your teacher will start your test soon.')); h.tabIndex = -1; c.append(h, mk('p', 'tsm', t('Keep this page open.'))); ov.append(c); } return; }
     bar.hidden = false; renderBar();
     const show = confirming || test.done;
     if (test.done) confirming = false;
@@ -109,7 +114,7 @@ const TS = (() => {
   return {
     init(sendFn, grabFn) {
       send = sendFn; grab = grabFn || grab;
-      setInterval(() => capture(), 4000); addEventListener('pagehide', () => capture()); document.addEventListener('visibilitychange', () => document.hidden && capture());
+      prune(); setInterval(() => capture(), 4000); addEventListener('pagehide', () => capture()); document.addEventListener('visibilitychange', () => document.hidden && capture());
       TK.onTick(x => { // the time is up: hand in (the server hands in too, even if this page is closed)
         if (!test || test.done || !x.running || x.paused) return;
         if (x.secs <= 0) { if (!sentEnd) { sentEnd = true; send({ t: 'tdone' }); } } else sentEnd = false;
@@ -117,13 +122,13 @@ const TS = (() => {
     },
     // every 'joined' message: a test is open for this student, or it is not
     joined(m) {
-      test = m.test || null; confirming = false; sentEnd = false; ready = false; document.body.classList.toggle('intest', !!test);
+      test = m.test || null; waiting = !test && !!m.twait; confirming = false; sentEnd = false; ready = false; document.body.classList.toggle('intest', !!test);
       if (test) {
         // a restarted server has none of this student's answers: send back the copy kept on this device, once
         const st = load(test.id);
-        if (st && !synced[test.id] && !test.answered.some(Boolean) && (st.done || Object.values(st.a).some(has))) { synced[test.id] = true; send({ t: 'tsync', id: test.id, a: st.a, cur: st.cur, done: st.done }); setTimeout(() => (ready = true), 3000); }
+        if (st && !synced[test.id] && !test.answered.some(Boolean) && (st.done || Object.values(st.a).some(has))) { synced[test.id] = true; send({ t: 'tsync', id: test.id, a: st.a, cur: st.cur, done: st.done, at: st.at }); setTimeout(() => (ready = true), 3000); }
         else ready = true;
-        Object.keys(sessionStorage).filter(k => k.startsWith('do_ta_') && k !== SK(test.id)).forEach(k => sessionStorage.removeItem(k)); // an older test's copy
+        Object.keys(localStorage).filter(k => k.startsWith('do_ta_') && k !== SK(test.id)).forEach(k => localStorage.removeItem(k)); // an older test's copy
       } else if (m.tclosed) forget(); // the teacher closed the test on purpose (a restarted server also says "no test", and must not wipe this copy)
       render();
     },

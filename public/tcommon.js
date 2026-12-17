@@ -326,7 +326,7 @@ const cleanTest = r => {
   if (!qs.length) return null;
   const students = (Array.isArray(r.students) ? r.students : []).slice(0, 200).map(x => x && typeof x === 'object' ? ({
     rid: typeof x.rid === 'string' && x.rid.length <= 20 ? x.rid : null, name: s(x.name, 60), per: qs.map((q, i) => n((x.per || [])[i], 1000)), c: qs.map((q, i) => s((x.c || [])[i], 300)),
-    total: n(x.total, 100000) || 0, of: n(x.of, 100000) || 0, done: !!x.done, graded: !!x.graded, ...(x.edited ? { edited: true } : {})
+    total: n(x.total, 100000) || 0, of: n(x.of, 100000) || 0, answered: n(x.answered, 100) || 0, done: !!x.done, graded: !!x.graded, ...(x.edited ? { edited: true } : {})
   }) : null).filter(Boolean);
   // Part A (the Google Forms / Classroom score), matched to students by email on this computer: { possible, source, at, scores: { studentKey: { p: points or null, s: 'Done' / 'Not done' / '' } } }
   let partA = null;
@@ -337,13 +337,52 @@ const cleanTest = r => {
   const entered = {}; if (r.entered && typeof r.entered === 'object') Object.keys(r.entered).slice(0, 200).forEach(k => { if (k.length <= 70 && r.entered[k] === true) entered[k] = true; }); // which scores you have typed into Skyward
   // drawings as small JPEG pictures, one per student per question ("studentKey|question number"); anything that is not a plain JPEG data URL is dropped
   const draws = {}; if (r.draws && typeof r.draws === 'object') Object.keys(r.draws).slice(0, 2000).forEach(k => { const v = r.draws[k]; if (/^.{1,70}\|\d{1,2}$/.test(k) && typeof v === 'string' && v.length < 600000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(v)) draws[k] = v; });
-  return { id: r.id, code: r.code, className: s(r.className, 40), title: s(r.title, 80) || 'Test', at: r.at, state: r.state === 'ended' ? 'ended' : 'open', closed: !!r.closed, released: !!r.released, hasDraw: !!r.hasDraw, qs, students, entered, ...(Object.keys(draws).length ? { draws } : {}), ...(partA ? { partA } : {}), saved: Number.isFinite(r.saved) ? r.saved : r.at };
+  return { id: r.id, code: r.code, className: s(r.className, 40), title: s(r.title, 80) || 'Test', at: r.at, state: r.state === 'ended' ? 'ended' : 'open', closed: !!r.closed, ...(r.pending ? { pending: true } : {}), ...(Number.isFinite(r.snap) ? { snap: r.snap } : {}), ...(typeof r.setId === 'string' && r.setId.length <= 80 ? { setId: r.setId } : {}), ...(Array.isArray(r.defPts) ? { defPts: r.defPts.slice(0, 200).map(v => n(v, 100) || 0) } : {}), ...(Number.isFinite(r.minutes) && r.minutes >= 0 && r.minutes <= 180 ? { minutes: r.minutes } : {}), released: !!r.released, hasDraw: !!r.hasDraw, qs, students, entered, ...(Object.keys(draws).length ? { draws } : {}), ...(partA ? { partA } : {}), saved: Number.isFinite(r.saved) ? r.saved : r.at };
 };
 async function testsMerge(list) { // restore: add results that are not already here
   const have = new Set((await testsAll()).map(r => r.id)); let n = 0;
   for (const raw of Array.isArray(list) ? list : []) { const r = cleanTest(raw); if (r && !have.has(r.id) && await testPut(r)) n++; }
   return n;
 }
+// ---- keeping the scores safe on this computer ----
+// 1. Ask the browser not to clear them when it is short of space (it may say no; the page says which).
+// 2. A test file (JSON) that Restore can read back, saved at every Close test, and optionally into a folder you pick (Chrome and Chromebook).
+// 3. Purge: delete finished tests on purpose, after a backup. Nothing is ever purged by itself.
+const PERSIST = { asked: false, on: false };
+async function askPersist() {
+  if (PERSIST.asked) return PERSIST.on; PERSIST.asked = true;
+  try { if (navigator.storage && navigator.storage.persisted) { PERSIST.on = await navigator.storage.persisted(); if (!PERSIST.on && navigator.storage.persist) PERSIST.on = await navigator.storage.persist(); } } catch {}
+  return PERSIST.on;
+}
+const testFileName = (r, ext) => 'draw-it-out-' + (String(r.title || 'test').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'test') + '-' + r.code + '-' + new Date(r.at).toISOString().slice(0, 10) + '.' + ext;
+const testJson = r => JSON.stringify({ doi: 'test', v: 1, test: r });
+function saveBlobFile(text, type, name) { const a = el('a', { href: URL.createObjectURL(new Blob([text], { type })), download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+const downloadTestJson = r => saveBlobFile(testJson(r), 'application/json', testFileName(r, 'json'));
+// read a test file (or a Back up everything file) back in. Results already here are kept as they are. Returns how many were added.
+async function restoreTestFile(text) {
+  let j; try { j = JSON.parse(text); } catch { return -1; }
+  const list = j && j.doi === 'test' && j.test ? [j.test] : j && j.doi === 'tests' && Array.isArray(j.tests) ? j.tests : j && Array.isArray(j.tests) ? j.tests : j && j.data && Array.isArray(j.data.tests) ? j.data.tests : null;
+  return list ? testsMerge(list) : -1;
+}
+const FOLDER = (() => {
+  const supported = typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function' && !DEMO;
+  const get = () => idbDo((d, ok) => { const q = d.transaction('k').objectStore('k').get('backupFolder'); q.onsuccess = () => ok(q.result || null); q.onerror = () => ok(null); });
+  const put = h => idbDo((d, ok) => { const tx = d.transaction('k', 'readwrite'); h ? tx.objectStore('k').put(h, 'backupFolder') : tx.objectStore('k').delete('backupFolder'); tx.oncomplete = () => ok(true); tx.onerror = tx.onabort = () => ok(false); });
+  const perm = async (h, ask) => { try { const o = { mode: 'readwrite' }; return (await h.queryPermission(o)) === 'granted' || (ask && (await h.requestPermission(o)) === 'granted'); } catch { return false; } };
+  return {
+    supported,
+    // 'none' (no folder chosen), 'ok' (writing there), 'ask' (chosen, needs a click to allow it again after the browser was restarted)
+    async status() { if (!supported) return 'none'; const h = await get(); return !h ? 'none' : (await perm(h, false)) ? 'ok' : 'ask'; },
+    async name() { const h = supported && await get(); return h ? h.name : ''; },
+    async pick() { if (!supported) return false; try { const h = await window.showDirectoryPicker({ mode: 'readwrite' }); await put(h); return await perm(h, true); } catch { return false; } },
+    async allow() { const h = await get(); return !!h && perm(h, true); },
+    async forget() { await put(null); },
+    async write(name, text) { try { const h = supported && await get(); if (!h || !(await perm(h, false))) return false; const f = await h.getFileHandle(name, { create: true }), w = await f.createWritable(); await w.write(text); await w.close(); return true; } catch { return false; } },
+    async remove(name) { try { const h = supported && await get(); if (h && (await perm(h, false))) await h.removeEntry(name); } catch {} }
+  };
+})();
+// purge: every named test, for good (results only: class lists, question sets and lesson history are not touched)
+async function purgeTests(ids) { let n = 0; for (const id of ids) { const r = await testGet(id); if (await testDelete(id)) { n++; if (r) FOLDER.remove(testFileName(r, 'json')); } } return n; }
 const lessonsAll = () => idbDo((d, ok) => { const r = d.transaction('lessons').objectStore('lessons').getAll(); r.onsuccess = () => ok(r.result || []); r.onerror = () => ok([]); }).then(x => x || []);
 function lessonsWhere(test, change) { // run over every record: change(rec) returns a new record, or null to delete it
   return idbDo((d, ok) => {

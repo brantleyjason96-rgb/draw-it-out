@@ -148,6 +148,7 @@ body{min-height:100vh;display:flex;flex-direction:column}
  </div>
  <div class="grp" style="position:relative">
   <span class="sstat" id="sstat" role="status"></span>
+  <a class="b dk" id="gtest" href="/tests" style="text-decoration:none" title="Give this set as a scored test">Give as test</a>
   <button class="b dk" id="share">Share link</button>
   <button class="b dk" id="manage" aria-haspopup="true">Manage set <svg data-i="chev" class="sm"></svg></button>
   <button class="b pri" id="done">Done</button>
@@ -280,6 +281,7 @@ $('#sendnow').hidden = !classCode;
 
 loadSets().then(() => {
   set = setById(sp.get('id'));
+  $('#gtest').href = '/tests?' + (classCode ? 'code=' + encodeURIComponent(classCode) + '&' : '') + 'set=' + encodeURIComponent(sp.get('id') || '');
   if (!set) return (location.href = backUrl);
   store.do_active = set.id; if (classCode) { try { store['do_active_' + classCode] = set.id; } catch {} } // the class page comes back to the set that was just edited
   const q = sp.get('q');

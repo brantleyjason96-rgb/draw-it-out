@@ -16,7 +16,9 @@ const pct = (a, b) => (b > 0 ? Math.round(100 * a / b) + '%' : '–');
 const KIND = { sort: 'Sort', pieces: 'Place it', draw: 'Draw' };
 const keyOf = s => s.rid || 'n:' + String(s.name).toLowerCase();
 const readyB = s => !!s && s.graded && (s.done || !!s.edited); // Part B can be counted
-let recs = [], who = null, imp = null; // who: a student key (one student's page); imp: the Part A import in progress
+let recs = [], who = null, imp = null, purge = null, persisted = null; // who: a student key (one student's page); imp: the Part A import in progress; purge: the Purge screen
+// a test that was never closed may simply not have its last scores yet (the server was slow): say that, not "Not handed in"
+const notIn = t => (t.closed ? 'Not handed in' : 'Waiting for last scores');
 
 // ---- what the table needs ----
 function model() {
@@ -68,10 +70,11 @@ function render() {
   $('#totests').href = '/tests?code=' + code;
   const w = h('div', { className: 'gbwrap' });
   const tabs = h('div', { className: 'gbtabs', role: 'group', 'aria-label': 'Class hours' });
-  periods.forEach(p => { const n = recs.filter(r => r.code === p.code).length; tabs.append(h('button', { type: 'button', className: p.code === code ? 'on' : '', textContent: p.name, onclick: () => { code = p.code; store.do_tcode = p.code; who = null; imp = null; render(); } }, h('small', { textContent: n + (n === 1 ? ' test' : ' tests') }))); });
+  periods.forEach(p => { const n = recs.filter(r => r.code === p.code).length; tabs.append(h('button', { type: 'button', className: p.code === code ? 'on' : '', textContent: p.name, onclick: () => { code = p.code; store.do_tcode = p.code; who = null; imp = null; purge = null; render(); } }, h('small', { textContent: n + (n === 1 ? ' test' : ' tests') }))); });
   w.append(tabs);
   const M = model();
-  if (imp) w.append(importPage(M)); else if (who) w.append(studentPage(M, who)); else if (!M.tests.length) w.append(emptyCard()); else { w.append(todoCard(M)); w.append(grid(M)); }
+  if (!imp && !who && !purge) w.append(safeRow());
+  if (purge) w.append(purgePage(M)); else if (imp) w.append(importPage(M)); else if (who) w.append(studentPage(M, who)); else if (!M.tests.length) w.append(emptyCard()); else { w.append(todoCard(M)); w.append(grid(M)); }
   main.replaceChildren(w);
   const ns = main.querySelector('.gbscroll'); if (ns) { ns.scrollLeft = sx; ns.scrollTop = sy; }
 }
@@ -88,7 +91,8 @@ function todoCard(M) {
   const item = (ok, kids) => h('li', { className: 'td-i' + (ok ? ' ok' : '') }, h('span', { className: 'td-m', 'aria-hidden': 'true', textContent: ok ? '✓' : '○' }), h('span', { className: 'td-t' }, ...kids));
   const act = (label, fn, pri) => h('button', { className: 'b sm' + (pri ? ' pri' : ''), type: 'button', textContent: label, onclick: fn });
   const strong = x => h('b', { textContent: x }), mut = x => h('span', { className: 'td-s', textContent: ' ' + x });
-  const done = !t.closed && t.state !== 'ended' ? item(false, [strong('This test did not finish.'), mut('The scores here are what the Tests page last saw, at ' + clock(t.saved) + ' (' + handed + ' of ' + n + ' handed in). Open the Tests page to finish it.')])
+  const done = t.pending && !t.closed ? item(false, [strong('Saved, waiting for the last scores.'), mut('The server was slow when this test was closed. What is saved here is from ' + clock(t.saved) + ' (' + handed + ' of ' + n + ' handed in). Open the Tests page: it asks the server again and finishes the save.')])
+    : !t.closed && t.state !== 'ended' ? item(false, [strong('This test did not finish.'), mut('The scores here are what the Tests page last saw, at ' + clock(t.saved) + ' (' + handed + ' of ' + n + ' handed in). Open the Tests page to finish it.')])
     : item(true, [t.closed ? 'Test closed. Scores are saved on this computer.' : 'Test ended. Scores are saved on this computer.', mut(handed + ' of ' + n + ' handed in' + (t.closed ? '' : '. It can still be closed from the Tests page.'))]);
   const list = h('ul', { className: 'td-l' }, done,
     t.partA ? item(true, ['Part A added.', mut(Object.values(t.partA.scores).filter(v => v.p != null).length + ' scores from ' + t.partA.source)]) : item(false, [strong('Add Part A'), mut('from the Google Form (optional). Without it, the total is Part B only.')]),
@@ -96,6 +100,7 @@ function todoCard(M) {
   const acts = (li, ...b) => { const x = h('span', { className: 'td-a' }, ...b); li.append(x); };
   const lis = list.children;
   if (!t.closed) acts(lis[0], h('a', { className: 'b sm', href: '/tests?code=' + code, textContent: 'Open the Tests page', style: 'text-decoration:none' }));
+  if (t.closed) acts(lis[0], act('Backup file', () => downloadTestJson(t)));
   acts(lis[1], act(t.partA ? 'Change' : 'Import file…', () => { imp = newImport(t); render(); scrollTo(0, 0); }, !t.partA));
   acts(lis[2], act('Copy totals', () => copyColumn(M, t)), act('Download this hour (CSV)', () => downloadGrid(M)));
   return h('section', { className: 'todo', 'aria-label': 'To do for ' + t.title }, h('h2', { textContent: 'To do for ' + t.title }), h('div', { className: 'td-sub', textContent: when(t) + ' · ' + (t.partA ? 'Part A + B' : 'Part B') + ' · ' + num(possible(t)) + ' points' }), list);
@@ -128,7 +133,7 @@ function grid(M) {
       else {
         const parts = h('div', { className: 'cell' });
         if (c.hasA) parts.append(h('div', { className: 'ln' }, h('span', { className: 'lb', textContent: 'A' }), c.aOk ? h('span', { textContent: num(c.a.p) + ' / ' + num(t.partA.possible) }) : chip(c.a && c.a.s === 'Not done' ? 'Part A not done' : 'Missing Part A', 'warn')));
-        if (c.hasA || !c.bOk) parts.append(h('div', { className: 'ln' }, ...(c.hasA ? [h('span', { className: 'lb', textContent: 'B' })] : []), c.bOk ? h('span', { textContent: num(c.s.total) + ' / ' + num(c.s.of) }) : !c.s ? chip('No Part B', 'off') : !c.s.done && !c.s.edited ? chip('Not handed in', 'off') : chip('Grading: ' + leftOf(c.s) + ' left', 'warn')));
+        if (c.hasA || !c.bOk) parts.append(h('div', { className: 'ln' }, ...(c.hasA ? [h('span', { className: 'lb', textContent: 'B' })] : []), c.bOk ? h('span', { textContent: num(c.s.total) + ' / ' + num(c.s.of) }) : !c.s ? chip('No Part B', 'off') : !c.s.done && !c.s.edited ? chip(notIn(t), t.closed ? 'off' : 'warn') : chip('Grading: ' + leftOf(c.s) + ' left', 'warn')));
         if (c.ready) {
           ap += c.total; ao += c.of;
           const k = r.key, on = !!t.entered[k]; td.classList.toggle('entd', on);
@@ -161,7 +166,7 @@ function studentPage(M, key) {
   M.tests.slice().reverse().forEach(t => {
     const s = cellOf(t, key), a = t.partA && t.partA.scores[key]; if (!s && !a) return; any = true;
     const card = h('div', { className: 'tcard' }), tot = h('span', { className: 'big' });
-    const paint = () => { const c = calc(t, key); tot.textContent = c.ready ? num(c.total) + ' / ' + num(c.of) : !c.aOk ? 'Missing Part A' : !s ? 'No Part B' : !s.done && !s.edited ? 'Not handed in' : 'Grading: ' + leftOf(s) + ' left'; };
+    const paint = () => { const c = calc(t, key); tot.textContent = c.ready ? num(c.total) + ' / ' + num(c.of) : !c.aOk ? 'Missing Part A' : !s ? 'No Part B' : !s.done && !s.edited ? notIn(t) : 'Grading: ' + leftOf(s) + ' left'; };
     paint(); card.append(h('div', { className: 'trow sp' }, h('div', {}, h('b', { textContent: t.title }), h('div', { className: 'tnote', style: 'padding:0;background:none', textContent: when(t) + (t.partA ? ' · Part A + Part B' : ' · Part B') })), tot));
     const stale = () => { delete t.entered[key]; }; // the number you typed into Skyward has changed
     if (t.partA) {
@@ -186,6 +191,62 @@ function studentPage(M, key) {
   });
   if (!any) box.append(h('p', { className: 'empty', textContent: 'This student is not in any test yet.' }));
   box.append(h('p', { className: 'tnote', textContent: 'You can change points here (for example after a conference). Totals update everywhere, and the Entered tick for that test is cleared so you re-enter it. Drawings are not kept after a test is closed.' }));
+  upd(); return box;
+}
+
+
+// ---- keeping scores safe: the protection line, Restore from a file, and Purge ----
+// Nothing here ever deletes by itself. Purge deletes only the tests you tick, after you have a backup, and only the saved results (not class lists or question sets).
+function safeRow() {
+  const row = h('div', { className: 'tsafe' }, chip(persisted ? 'Scores protected on this computer' : 'The browser may clear saved scores: keep a backup file', persisted ? 'good' : 'warn'));
+  const file = h('input', { type: 'file', accept: '.json,application/json', multiple: true, hidden: true, onchange: async e => {
+    let n = 0, bad = 0; for (const f of e.target.files) { const k = await restoreTestFile(await f.text()); if (k < 0) bad++; else n += k; }
+    e.target.value = ''; toast(n ? 'Restored ' + n + (n === 1 ? ' test.' : ' tests.') : bad ? 'That is not a Draw It Out backup file.' : 'Nothing new: those tests are already here.'); reload();
+  } });
+  row.append(h('button', { className: 'b sm', type: 'button', textContent: 'Restore from a file…', title: 'Add back tests from a backup file saved when a test was closed', onclick: () => file.click() }), file,
+    h('button', { className: 'b sm ter danger', type: 'button', textContent: 'Purge scores…', title: 'Delete finished tests from this computer, after a backup', onclick: () => { purge = { sel: new Set(), backed: false }; render(); scrollTo(0, 0); } }));
+  return row;
+}
+const readyNotEntered = (t, M) => M.rows.filter(r => totalOf(t, r.key) && !t.entered[r.key]).length;
+function purgePage(M) {
+  const box = h('div', { className: 'twrap' }), tests = recs.filter(r => r.code === code).sort((a, b) => b.at - a.at);
+  box.append(h('div', { className: 'thead' }, h('h2', { textContent: 'Purge saved scores' }), h('button', { className: 'b', type: 'button', textContent: 'Back to the Gradebook', onclick: () => { purge = null; render(); } })));
+  const card = h('div', { className: 'tcard' }); box.append(card);
+  card.append(h('p', { className: 'tnote', textContent: 'Purging deletes the saved scores of the tests you tick from this computer, for good: points, Part A, drawings and the Entered ticks. Class lists, question sets and lesson history are not touched. Download a backup first; it can be put back with Restore from a file.' }));
+  if (!tests.length) { card.append(h('p', { className: 'empty', textContent: 'No saved tests for this hour.' })); return box; }
+  const list = h('div', { className: 'qpick' }), sum = h('div', { className: 'tnote', id: 'psum' }), warn = h('div', { className: 'tnote warn', hidden: true });
+  const boxes = new Map();
+  tests.forEach(t => {
+    const rd = M.rows.filter(r => totalOf(t, r.key)).length, en = M.rows.filter(r => totalOf(t, r.key) && t.entered[r.key]).length;
+    const cb = h('input', { type: 'checkbox', id: 'pg' + t.id, checked: purge.sel.has(t.id), 'aria-label': 'Purge ' + t.title, onchange: e => { e.target.checked ? purge.sel.add(t.id) : purge.sel.delete(t.id); purge.backed = false; upd(); } }); boxes.set(t.id, cb);
+    list.append(h('label', { className: 'qp', htmlFor: cb.id }, cb, h('div', { className: 'qx', textContent: t.title + ' · ' + new Date(t.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) + ' · ' + t.students.length + ' students' }),
+      chip(t.closed ? 'Closed' : t.pending ? 'Waiting for last scores' : 'Not closed', t.closed ? 'good' : 'warn'), h('span', { className: 'tnote', style: 'padding:0;background:none', textContent: en + ' of ' + rd + ' entered' })));
+  });
+  const days = h('select', { className: 'inp', 'aria-label': 'Older than', style: 'max-width:160px' }, ...[14, 30, 60, 90, 180].map(d => h('option', { value: d, textContent: 'older than ' + d + ' days', selected: d === 30 })));
+  card.append(h('div', { className: 'trow' },
+    h('button', { className: 'b sm', type: 'button', textContent: 'Tick all', onclick: () => { tests.forEach(t => { purge.sel.add(t.id); boxes.get(t.id).checked = true; }); purge.backed = false; upd(); } }),
+    h('button', { className: 'b sm', type: 'button', textContent: 'Tick none', onclick: () => { purge.sel.clear(); boxes.forEach(c => (c.checked = false)); purge.backed = false; upd(); } }),
+    days, h('button', { className: 'b sm', type: 'button', textContent: 'Tick those', onclick: () => { const lim = Date.now() - +days.value * 864e5; tests.forEach(t => { if (t.at < lim) { purge.sel.add(t.id); boxes.get(t.id).checked = true; } }); purge.backed = false; upd(); } })), list, sum, warn);
+  const own = h('input', { type: 'checkbox', id: 'pown', onchange: upd }), pbk = h('span', { id: 'pbk', className: 'tnote', style: 'padding:0;background:none' });
+  const bk = h('button', { className: 'b', type: 'button', textContent: 'Download a backup of the ticked tests', onclick: () => {
+    const sel = tests.filter(t => purge.sel.has(t.id)); if (!sel.length) return;
+    saveBlobFile(JSON.stringify({ doi: 'tests', v: 1, tests: sel }), 'application/json', 'draw-it-out-scores-backup-' + code + '-' + new Date().toISOString().slice(0, 10) + '.json'); purge.backed = true; upd();
+  } });
+  const typed = h('input', { className: 'inp', id: 'ptype', placeholder: 'Type PURGE', autocomplete: 'off', style: 'max-width:180px', oninput: () => upd(), 'aria-label': 'Type PURGE to confirm' });
+  const go = h('button', { className: 'b pri danger', type: 'button', textContent: 'Purge ticked tests', disabled: true, onclick: async () => {
+    const ids = [...purge.sel]; go.disabled = true; const n = await purgeTests(ids); purge = null; toast('Purged ' + n + (n === 1 ? ' test' : ' tests') + ' from this computer.'); reload();
+  } });
+  card.append(h('div', { className: 'trow' }, bk, pbk),
+    h('label', { className: 'trow', htmlFor: 'pown', style: 'gap:8px' }, own, 'I already have a copy of these scores (a CSV, a backup file, or Skyward).'),
+    h('div', { className: 'trow' }, h('label', { htmlFor: 'ptype', textContent: 'To confirm:' }), typed, go));
+  function upd() {
+    const sel = tests.filter(t => purge.sel.has(t.id)), n = sel.length;
+    const unent = sel.reduce((a, t) => a + readyNotEntered(t, M), 0), open = sel.filter(t => !t.closed).length;
+    sum.textContent = n ? n + (n === 1 ? ' test' : ' tests') + ' ticked · ' + sel.reduce((a, t) => a + t.students.length, 0) + ' student records' : 'Tick the tests to purge.';
+    warn.hidden = !(unent || open); warn.textContent = [unent && unent + ' total' + (unent === 1 ? ' is' : 's are') + ' not ticked Entered in Skyward yet.', open && open + (open === 1 ? ' test was' : ' tests were') + ' never closed, so its scores may be incomplete.'].filter(Boolean).join(' ');
+    pbk.textContent = purge.backed ? 'Backup downloaded.' : '';
+    go.disabled = !n || !(purge.backed || own.checked) || typed.value.trim().toUpperCase() !== 'PURGE';
+  }
   upd(); return box;
 }
 
@@ -345,7 +406,7 @@ function downloadGrid(M) {
     let a = 0, b = 0; const cells = [];
     M.tests.forEach(t => {
       const c = calc(t, r.key), A = c.hasA ? (c.aOk ? num(c.a.p) : c.a && c.a.s === 'Not done' ? 'Not done' : 'Missing') : null;
-      const B = c.bOk ? num(c.s.total) : !c.s ? '' : !c.s.done && !c.s.edited ? 'Not handed in' : 'Grading';
+      const B = c.bOk ? num(c.s.total) : !c.s ? '' : !c.s.done && !c.s.edited ? notIn(t) : 'Grading';
       if (c.hasA) cells.push(A, B, c.ready ? num(c.total) : ''); else cells.push(B);
       if (c.ready) { a += c.total; b += c.of; }
     });
@@ -374,5 +435,6 @@ const reload = () => testsAll().then(r => {
   if (first) { first = false; if (!sp.get('code')) { const newest = recs.filter(x => periodOf(x.code)).sort((a, b) => b.at - a.at)[0]; if (newest) code = newest.code; } } // no hour in the link: open on the hour with the newest test
   render();
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !imp && !document.querySelector('.sp-q input:focus')) reload(); }); // coming back from the Tests page picks up new scores
+askPersist().then(v => { persisted = v; if (!imp && !who && !purge) render(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !imp && !purge && !document.querySelector('.sp-q input:focus')) reload(); }); // coming back from the Tests page picks up new scores
 reload();

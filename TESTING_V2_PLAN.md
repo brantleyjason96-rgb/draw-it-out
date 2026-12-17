@@ -1,6 +1,6 @@
 # Testing mode, round two: reliable scores, simpler start, two tests at once, a permanent copy
 
-Status: **plan only, nothing built yet.** Builds on `ASSESSMENT_PLAN.md` and `GRADING_PLAN.md`. Asked for by the two science teachers in the wing.
+Status: **built** (see "What was built" at the end for where it differs from this plan). Builds on `ASSESSMENT_PLAN.md` and `GRADING_PLAN.md`. Asked for by the two science teachers in the wing.
 
 ## What was reported
 1. When the server is slow or busy, scores do not reach the Gradebook. **Students who had finished show as "Not handed in".**
@@ -88,3 +88,14 @@ Status: **plan only, nothing built yet.** Builds on `ASSESSMENT_PLAN.md` and `GR
 1. Should students be assigned to a test **before** it starts (a list you pick), or by a short code per test that they enter?
 2. For the purge: always ask, or also offer an automatic "purge a test 30 days after every total is ticked Entered"?
 3. Is a folder copy (JSON written to a folder on the school computer) acceptable, or is only the Downloads copy allowed?
+
+## What was built (and where it differs)
+All five steps are built and tested (`test.js`: 161 passing; plus browser runs of the whole flow with a real server restart and a server that stops answering).
+- **Server (`testmode.js`):** `room.tests` is a Map; each student has a `tid`; a test is for named students (`rids`) or "the rest". Up to 4 at once. Hosts name a test with `tid`. Every `tstate` carries `snap` (the server's clock) and `waiting` (students in no test); the server sends a full state every 5 s (`TEST_BEAT_MS` in tests) and answers `tstate` with the request's `n` so Close test can wait for a real answer. A finished-but-not-closed test for everyone can no longer be replaced.
+- **Teacher page (`tests.js`):** one tab per running test plus **+ Another test**; Set up has "Who takes this test?" (everyone not in another test, or students picked from the class list, with who has joined). The saved copy is merge-only (`mergeRecord`), saves run one after another per test, and the page pulls the latest on focus, visibility and reconnect. Close test waits for the server (retrying, with progress), asks about offline or not-yet-reconnected students, and offers **Save and finish later**.
+- **Student device (`teststu.js`):** receipt in `localStorage` (36 hours, cleared on close), sent back with the hand-in time after a restart; a waiting card for students in no test.
+- **Gradebook:** *Waiting for last scores* for unclosed tests, a "saved, waiting" to-do line, **Restore from a file**, **Purge scores**, a protection line, per-test backup file button.
+- **Safety (`tcommon.js`):** `askPersist()`, `FOLDER` (optional backup folder), `testJson`, `restoreTestFile`, `purgeTests`.
+- **Dropped from the plan:** the append-only score history store (`tlog`). The merge-only record plus the backup file and optional folder copy cover the same risk without a hidden data store nobody can see; it would be easy to add later.
+- **Decisions made on the open questions** (change them if you disagree): students are assigned **before the test starts from the class list** (a late joiner is added from the monitor with *Add to this test*); purge is **always manual, never automatic**; the **folder copy is optional and off until you pick a folder** (the Downloads copy always happens).
+- **Not done:** students are not assigned by a per-test code; the Gradebook's to-do card still follows only the newest test of the hour.

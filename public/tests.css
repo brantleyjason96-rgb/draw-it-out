@@ -98,3 +98,22 @@
 .qdots{display:flex;gap:5px;flex-wrap:wrap}.qd{width:16px;height:16px;border-radius:50%;border:2px solid var(--c-control);background:#fff;flex:none}.qd.on{background:var(--pri);border-color:var(--pri)}.qd.cur{box-shadow:0 0 0 3px #fff,0 0 0 5px var(--c-ink-2)}
 .mon .mr.offline,.mon .mr.quiet{background:var(--c-warn-soft)}
 .schip.bad{background:var(--c-bad-soft);color:var(--c-bad-strong)}
+
+/* several tests at once, and keeping scores safe */
+.tstrip{display:flex;gap:8px;flex-wrap:wrap}
+.tstrip .tt{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:var(--touch,44px);padding:8px 14px;border-radius:var(--r-lg);border:2px solid var(--line);background:#fff;color:var(--c-ink);font:600 var(--fs-md) var(--body);cursor:pointer;text-align:left}
+.tstrip .tt small{font-weight:500;color:var(--c-ink-2);font-size:var(--fs-xs)}
+.tstrip .tt.on{border-color:var(--pri);background:var(--c-primary-tint)}
+.tstrip .tt.add{justify-content:center;border-style:dashed;color:var(--pri-d)}
+.tstrip .tt:focus-visible,.twho input:focus-visible{outline:3px solid var(--c-focus);outline-offset:2px}
+.tsafe{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.twho{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:12px}
+.twho input[type=radio]{width:20px;height:20px}
+.twrost{display:flex;flex-direction:column;gap:6px;max-height:320px;overflow:auto;border:1px solid var(--line);border-radius:var(--r-lg);padding:10px}
+.twrost[hidden]{display:none}
+.twrost .rr{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:var(--r-md);min-height:40px}
+.twrost .rr.off{color:var(--mut)}
+.twrost .rr input{width:20px;height:20px}
+.twrost .dotc{width:10px;height:10px;border-radius:50%;background:var(--c-line-2);flex:none}
+.twrost .dotc.ok{background:var(--c-good)}
+.tnote[hidden]{display:none}
